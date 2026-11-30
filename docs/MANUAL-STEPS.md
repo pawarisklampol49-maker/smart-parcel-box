@@ -50,8 +50,8 @@ Campus Wi-Fi usually blocks devices from talking to each other, and **the ESP32 
    Use the same phone every time. Flashing builds the hotspot name and password into the ESP32.
 2. Connect **C's laptop**, the **Raspberry Pi** and the **ESP32** to that hotspot.
 3. On C's laptop, find its IP address and send it to A and B. All the steps below call it `LAPTOP_IP`.
-   - Linux: `hostname -I`
-   - Windows: `ipconfig` (the IPv4 address)
+   - Linux: `ip route get 1.1.1.1` (the address after `src`)
+   - Windows: `ipconfig` (the IPv4 address under **Wireless LAN adapter Wi-Fi**)
    - Mac: `ipconfig getifaddr en0`
 4. If the laptop runs a firewall, allow ports 1883 (MQTT) and 3000 (Grafana).
    For example, on Linux: `sudo ufw allow 1883/tcp && sudo ufw allow 3000/tcp`. On Windows, click **Allow** when Docker asks.
