@@ -25,7 +25,8 @@ static const char *TOPIC_LOCK = "parcelbox/node/lock";
 static const char *TOPIC_CMD = "parcelbox/cmd/lock";
 
 struct Reading {
-  float tempC;  // NAN when the sensor reads open or shorted
+  bool tempOk;
+  float tempC;
   bool echoOk;
   float distanceCm;
   float fillPct;
@@ -36,13 +37,14 @@ static PubSubClient mqtt(wifi);
 static Servo servo;
 static bool locked = true;
 
+static const bool NTC_ON_GND_SIDE = KY013_FLIP != 0;
+
+static float ntcOhmOnGndSide(float mv) { return SERIES_OHM * mv / (SUPPLY_MV - mv); }
+static float ntcOhmOnSupplySide(float mv) { return SERIES_OHM * (SUPPLY_MV - mv) / mv; }
+
 static float ntcTempC(float mv) {
   if (mv <= 0 || mv >= SUPPLY_MV) return NAN;
-#if KY013_FLIP
-  float ohm = SERIES_OHM * mv / (SUPPLY_MV - mv);  // NTC to GND
-#else
-  float ohm = SERIES_OHM * (SUPPLY_MV - mv) / mv;  // NTC to 3V3
-#endif
+  float ohm = NTC_ON_GND_SIDE ? ntcOhmOnGndSide(mv) : ntcOhmOnSupplySide(mv);
   float invK = 1.0f / 298.15f + logf(ohm / NTC_OHM_25C) / NTC_BETA;
   return 1.0f / invK - 273.15f;
 }
@@ -55,6 +57,7 @@ static float fillPct(float distanceCm) {
 static Reading readSensors() {
   Reading r;
   r.tempC = ntcTempC(analogReadMilliVolts(PIN_KY013));
+  r.tempOk = !isnan(r.tempC);
 
   digitalWrite(PIN_TRIG, LOW);
   delayMicroseconds(2);
@@ -74,7 +77,6 @@ static void publishLock() {
   mqtt.publish(TOPIC_LOCK, msg);
 }
 
-// The only place that moves the servo or changes `locked`.
 static void setLock(bool lockIt) {
   servo.write(lockIt ? LOCK_ANGLE : UNLOCK_ANGLE);
   locked = lockIt;
@@ -83,7 +85,7 @@ static void setLock(bool lockIt) {
 
 static void publishReading(const Reading &r) {
   char msg[64];
-  if (!isnan(r.tempC)) {
+  if (r.tempOk) {
     snprintf(msg, sizeof msg, "{\"temp_c\": %.1f}", r.tempC);
     mqtt.publish(TOPIC_ENV, msg);
   }
@@ -95,7 +97,8 @@ static void publishReading(const Reading &r) {
 }
 
 static void printReading(const Reading &r) {
-  Serial.printf("temp %.1f C  ", r.tempC);
+  if (r.tempOk) Serial.printf("temp %.1f C  ", r.tempC);
+  else Serial.printf("temp -- C  ");
   if (r.echoOk) Serial.printf("dist %.1f cm  fill %.0f %%\n", r.distanceCm, r.fillPct);
   else Serial.println("dist -- cm  fill -- %");
 }
@@ -110,7 +113,6 @@ static void onMessage(char *topic, byte *payload, unsigned int len) {
   }
 }
 
-// Retries are rate-limited so loop() keeps reading sensors and holding the lock while offline.
 static void keepConnected() {
   static uint32_t lastWifiTry = -WIFI_RETRY_MS;
   static uint32_t lastMqttTry = -MQTT_RETRY_MS;
