@@ -14,7 +14,7 @@ def on_message(client, userdata, msg):
     stamp = time.strftime("%Y%m%d-%H%M%S")
     (CAPTURES / f"{stamp}.jpg").write_bytes(msg.payload)
     (CAPTURES / f"{stamp}.json").write_text(json.dumps(result, ensure_ascii=False, indent=2))
-    client.publish("parcelbox/vision/result", json.dumps(result, ensure_ascii=False))
+    client.publish("parcelbox/vision/result", pipeline.mqtt_message(result))
     print(stamp, result)
 
 
