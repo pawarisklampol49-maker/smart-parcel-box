@@ -25,7 +25,7 @@ static const char *TOPIC_LOCK = "parcelbox/node/lock";
 static const char *TOPIC_CMD = "parcelbox/cmd/lock";
 
 struct Reading {
-  float tempC;  // NAN when the sensor reads open or shorted
+  float tempC;
   bool echoOk;
   float distanceCm;
   float fillPct;
@@ -39,9 +39,9 @@ static bool locked = true;
 static float ntcTempC(float mv) {
   if (mv <= 0 || mv >= SUPPLY_MV) return NAN;
 #if KY013_FLIP
-  float ohm = SERIES_OHM * mv / (SUPPLY_MV - mv);  // NTC to GND
+  float ohm = SERIES_OHM * mv / (SUPPLY_MV - mv);
 #else
-  float ohm = SERIES_OHM * (SUPPLY_MV - mv) / mv;  // NTC to 3V3
+  float ohm = SERIES_OHM * (SUPPLY_MV - mv) / mv;
 #endif
   float invK = 1.0f / 298.15f + logf(ohm / NTC_OHM_25C) / NTC_BETA;
   return 1.0f / invK - 273.15f;
@@ -74,7 +74,6 @@ static void publishLock() {
   mqtt.publish(TOPIC_LOCK, msg);
 }
 
-// The only place that moves the servo or changes `locked`.
 static void setLock(bool lockIt) {
   servo.write(lockIt ? LOCK_ANGLE : UNLOCK_ANGLE);
   locked = lockIt;
@@ -110,7 +109,6 @@ static void onMessage(char *topic, byte *payload, unsigned int len) {
   }
 }
 
-// Retries are rate-limited so loop() keeps reading sensors and holding the lock while offline.
 static void keepConnected() {
   static uint32_t lastWifiTry = -WIFI_RETRY_MS;
   static uint32_t lastMqttTry = -MQTT_RETRY_MS;
