@@ -53,7 +53,7 @@ Campus Wi-Fi usually blocks devices from talking to each other, and **the ESP32 
 
 ## 3. Server laptop: MQTT + InfluxDB + Grafana
 
-You need Docker (Docker Desktop on Windows/Mac) and git.
+You need Docker (Docker Desktop on Windows/Mac), git and [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
 ```sh
 git clone https://github.com/pawarisklampol49-maker/smart-parcel-box.git
@@ -66,8 +66,7 @@ Check it works with fake data:
 
 ```sh
 cd ..
-pip install paho-mqtt
-python tools/simulate.py      # leave it running, Ctrl+C to stop
+uv run --with paho-mqtt python tools/simulate.py      # leave it running, Ctrl+C to stop
 ```
 
 - Open **http://localhost:3000**, log in as `admin` / `admin`, and skip the password change. The **Smart Parcel Box** dashboard should fill with data within about 10 seconds.
@@ -87,7 +86,8 @@ To wipe all stored data and start clean: `docker compose down -v`, then `docker 
    ```sh
    cd smart-parcel-box/vision
    uv venv -p 3.12 .venv
-   source .venv/bin/activate          # Windows: .venv\Scripts\activate
+   source .venv/bin/activate          # fish shell: source .venv/bin/activate.fish
+                                      # Windows: .venv\Scripts\activate
    uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
    uv pip install -r requirements.txt
    pytest -q                          # 4 passed
