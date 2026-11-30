@@ -15,6 +15,10 @@ Slide text is drafted in [`slides-content.md`](slides-content.md).
 | C | Server laptop, Gemini key, evaluation photos | 1, 2, 3, 4, 9 |
 | D | Box build, screenshots, video, slides | 7, 10, 11, 12 |
 
+Sections 2, 3, 4 and 9 run on C's laptop, which is the server.
+A can flash the ESP32 from any computer with Arduino IDE, and B works on the Pi itself.
+Both boards connect to C's laptop over the hotspot, so `LAPTOP_IP` is always the IP address of **C's laptop**.
+
 | When | Goal |
 |---|---|
 | Nov 30 evening | Server running (sections 2–4). ESP32 wired and publishing (section 5) |
@@ -43,8 +47,9 @@ Also get:
 Campus Wi-Fi usually blocks devices from talking to each other, and **the ESP32 only works on 2.4 GHz**.
 
 1. Turn on a **phone hotspot**. On an iPhone, enable **Maximize Compatibility** (forces 2.4 GHz).
-2. Connect the **laptop**, the **Raspberry Pi** and the **ESP32** to that hotspot.
-3. On the laptop, find its IP address and write it down. All the steps below call it `LAPTOP_IP`.
+   Use the same phone every time. Flashing builds the hotspot name and password into the ESP32.
+2. Connect **C's laptop**, the **Raspberry Pi** and the **ESP32** to that hotspot.
+3. On C's laptop, find its IP address and send it to A and B. All the steps below call it `LAPTOP_IP`.
    - Linux: `hostname -I`
    - Windows: `ipconfig` (the IPv4 address)
    - Mac: `ipconfig getifaddr en0`
@@ -79,7 +84,7 @@ python tools/simulate.py      # leave it running, Ctrl+C to stop
 
 To wipe all stored data and start clean: `docker compose down -v`, then `docker compose up -d`.
 
-## 4. Gemini key + vision service (on the laptop)
+## 4. Gemini key + vision service (on C's laptop)
 
 1. Go to **https://aistudio.google.com/apikey** and create an API key. Never put the key in git.
 2. Install the vision service. It needs **Python 3.12** (PyTorch has no wheels for the newest Python yet). With `uv`:
@@ -90,7 +95,7 @@ To wipe all stored data and start clean: `docker compose down -v`, then `docker 
    source .venv/bin/activate          # Windows: .venv\Scripts\activate
    uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
    uv pip install -r requirements.txt
-   pytest -q                          # 4 passed
+   pytest -q                          # 6 passed
    ```
 
 3. Run it. `OWNER_KEYWORDS` = the names on the labels that should open the box (the owner). Use English and Thai spellings, separated by commas:
@@ -132,7 +137,7 @@ If the ESP32 resets every time the servo moves, power the servo from a separate 
 2. Add the ESP32 boards. Under **File → Preferences → Additional boards manager URLs**, add
    `https://espressif.github.io/arduino-esp32/package_esp32_index.json`, then in **Boards Manager** install **esp32 by Espressif**.
 3. In **Library Manager**, install **PubSubClient** (by Nick O'Leary) and **ESP32Servo** (by Kevin Harrington).
-4. In `firmware/sensor_node/`, copy `config.example.h` to **`config.h`**. Fill in your hotspot name, password and `LAPTOP_IP`.
+4. In `firmware/sensor_node/`, copy `config.example.h` to **`config.h`**. Fill in your hotspot name, password and `LAPTOP_IP` (C's laptop, not the computer you flash from).
    For `BOX_DEPTH_CM`, put in the distance from the ultrasonic sensor to the empty box floor (measure it after section 7).
 5. Open `firmware/sensor_node/sensor_node.ino`, select board **ESP32 Dev Module**, choose the port, then click **Upload**.
    If the upload hangs at `Connecting...`, hold the **BOOT** button on the ESP32 until it starts.
@@ -143,7 +148,7 @@ If the ESP32 resets every time the servo moves, power the servo from a separate 
 - **Temperature.** Pinch the KY-013 between your fingers. The temperature must go **up**.
   If it goes down, set `KY013_FLIP 1` in `config.h` and upload again.
 - **Fill level.** Move your hand over the ultrasonic sensor. The distance changes.
-- **Servo.** Run these on the laptop. The servo should move, and Serial Monitor prints `lock: unlock` or `lock: lock`:
+- **Servo.** Run these on C's laptop. The servo should move, and Serial Monitor prints `lock: unlock` or `lock: lock`:
 
   ```sh
   docker compose -f server/docker-compose.yml exec mosquitto mosquitto_pub -t parcelbox/cmd/lock -m unlock
@@ -215,7 +220,7 @@ python gateway/gateway.py --check
 Then run it for real (Ctrl+C to stop):
 
 ```sh
-export MQTT_HOST=LAPTOP_IP
+export MQTT_HOST=LAPTOP_IP        # replace with C's laptop IP, for example 192.168.1.50
 python gateway/gateway.py
 ```
 
@@ -251,7 +256,7 @@ If a step fails, see **Troubleshooting** at the bottom.
 1. Make **at least 40 labels**: 20 with the owner name (some English, some Thai, some printed, some hand-written) and 20 with other names.
    Include hard cases on purpose, such as a blurry label, one far away, one in dim light, one tilted, one crumpled or one half covered. Those become your "unsuccessful cases".
 2. Take the photos with the **real box camera**. Run the full system and hold each label at the slot.
-   Every photo is saved on the laptop in `vision/captures/`.
+   Every photo is saved on C's laptop in `vision/captures/`.
 3. Copy the photos into `eval/images/` and create `eval/images/labels.csv`:
 
    ```csv
@@ -310,7 +315,7 @@ Copy the text from [`slides-content.md`](slides-content.md) into the course temp
 | Problem | Fix |
 |---|---|
 | ESP32 stuck at `wifi...` | Hotspot must be 2.4 GHz. Check the SSID and password in `config.h` |
-| ESP32 or gateway: `mqtt failed` | Wrong `LAPTOP_IP`, the laptop is on a different network, or a firewall blocks port 1883 |
+| ESP32 or gateway: `mqtt failed` | Wrong `LAPTOP_IP` (it can change, so check it again on C's laptop), C's laptop is on a different network, or a firewall blocks port 1883 |
 | Dashboard is empty | Is anything publishing? Run the `mosquitto_sub` command (section 3). Check `docker compose logs telegraf` |
 | Nothing happens at the slot | Watch `slot=` in `gateway.py --check` and turn KY-032's potentiometer |
 | Box never unlocks | Check the vision terminal: is the owner name in the OCR text, and is `OWNER_KEYWORDS` set? |
