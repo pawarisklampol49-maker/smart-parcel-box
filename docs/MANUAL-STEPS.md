@@ -81,7 +81,12 @@ uv run --with paho-mqtt python tools/simulate.py      # leave it running, Ctrl+C
 
 **Stop the simulator before the real demo.** Otherwise fake and real data mix.
 
-To wipe all stored data and start clean: `docker compose down -v`, then `docker compose up -d`.
+To wipe all stored data and start clean, stop the simulator first. Then run:
+
+```sh
+docker compose -f server/docker-compose.yml down -v
+docker compose -f server/docker-compose.yml up -d
+```
 
 ## 4. Gemini key + vision service (on C's laptop)
 
@@ -289,7 +294,7 @@ If a step fails, see **Troubleshooting** at the bottom.
 | 8 | Dashboard Events: `unlocked` / `denied_no_match` after a label |
 | 9.1 / 9.2 | The metric table + a few success/failure photos from `eval/out/` |
 | 10 (MQTT) | **MQTT Explorer** app (mqtt-explorer.com) connected to `LAPTOP_IP:1883`, showing the `parcelbox/...` topics |
-| 11 (server) | `docker compose ps` output |
+| 11 (server) | `docker compose -f server/docker-compose.yml ps` output |
 | 12 (database) | InfluxDB Data Explorer (http://localhost:8086) with a query |
 | 13 (dashboard) | The Grafana dashboard: the top row is live, the charts are history |
 
@@ -316,7 +321,7 @@ Copy the text from [`slides-content.md`](slides-content.md) into the course temp
 |---|---|
 | ESP32 stuck at `wifi...` | Hotspot must be 2.4 GHz. Check the SSID and password in `config.h` |
 | ESP32 or gateway: `mqtt failed` | Wrong `LAPTOP_IP` (it can change, so check it again on C's laptop), C's laptop is on a different network, or a firewall blocks port 1883 |
-| Dashboard is empty | Is anything publishing? Run the `mosquitto_sub` command (section 3). Check `docker compose logs telegraf` |
+| Dashboard is empty | Is anything publishing? Run the `mosquitto_sub` command (section 3). Check `docker compose -f server/docker-compose.yml logs telegraf` |
 | Nothing happens at the slot | Watch `slot=` in `gateway.py --check` and turn KY-032's potentiometer |
 | Box never unlocks | Check the vision terminal: is the owner name in the OCR text, and is `OWNER_KEYWORDS` set? |
 | OCR text is garbage | Better light, camera closer, bigger/bolder label text |
