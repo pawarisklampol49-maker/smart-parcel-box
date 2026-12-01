@@ -6,9 +6,6 @@
 #define WIFI_PASS "your-password"
 // IP address of the laptop that runs Mosquitto, as a string.
 #define LAPTOP_IP "192.168.1.50"
-// Servo angle that locks the lid. Swap with UNLOCK_ANGLE if your latch works backwards.
-#define LOCK_ANGLE 90
-#define UNLOCK_ANGLE 0
 // 0 or 1. Set 1 if pinching the KY-013 makes the temperature go down.
 #define KY013_FLIP 0
 // 0 = measure the KY-018 "lid closed" light level at boot (keep the box closed, like

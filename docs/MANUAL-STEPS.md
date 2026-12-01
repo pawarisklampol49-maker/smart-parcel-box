@@ -32,7 +32,8 @@ Both boards connect to C's laptop over the hotspot, so `LAPTOP_IP` is always the
 You have: ESP32, Raspberry Pi, camera, servo motor, Ultrasonic (HC-SR04), MPU6050, KY-013, KY-018, KY-032, breadboard.
 
 The servo is the lock. It is the only part that counts as an actuator. A buzzer or an LED does **not** count.
-If your servo is bigger than an SG90 (for example an MG996R), power it from a separate 5 V supply (section 5).
+The servo is wired to the **Pi's gateway** and is driven directly by the lock state machine (section 6).
+If your servo is bigger than an SG90 (for example an MG996R), power it from a separate 5 V supply (section 6).
 
 Also get:
 - [ ] **Good light near the box.** The KY-018 lid sensor works by light: opening the lid must change how much light reaches it. No magnet is needed.
@@ -154,7 +155,7 @@ The owner can open the box with a selfie from the Android app. The laptop checks
 2. After the fifth photo it starts checking faces by itself. Next time, start it without `--enroll`: `python vision/face_service.py`. Keep it running in its own terminal next to `vision_service.py`.
 3. A score of 0.363 or more counts as a match. To make it stricter, set `OWNER_FACE_THRESHOLD`, for example `export OWNER_FACE_THRESHOLD=0.45`.
 
-## 5. ESP32 Sensor Node (temperature, lid light, slot sensor, servo lock)
+## 5. ESP32 Sensor Node (temperature, lid light, slot sensor)
 
 ### Wiring
 
@@ -169,18 +170,13 @@ The owner can open the box with a selfie from the Android app. The laptop checks
 | KY-032 IR (slot) | + | 3V3 |
 | KY-032 | GND | GND |
 | KY-032 | OUT | GPIO26 |
-| Servo | signal (orange or yellow) | GPIO13 |
-| Servo | + (red) | VIN (5 V) |
-| Servo | − (brown or black) | GND |
-
-If the ESP32 resets every time the servo moves, power the servo from a separate 5 V supply. Connect that supply's GND to the ESP32's GND.
 
 ### Flash
 
 1. Install **Arduino IDE 2**.
 2. Add the ESP32 boards. Under **File → Preferences → Additional boards manager URLs**, add
    `https://espressif.github.io/arduino-esp32/package_esp32_index.json`, then in **Boards Manager** install **esp32 by Espressif**.
-3. In **Library Manager**, install **PubSubClient** (by Nick O'Leary) and **ESP32Servo** (by Kevin Harrington).
+3. In **Library Manager**, install **PubSubClient** (by Nick O'Leary).
 4. In `firmware/sensor_node/`, copy `config.example.h` to **`config.h`**. Fill in your hotspot name, password and `LAPTOP_IP` (C's laptop, not the computer you flash from).
    For the KY-018, `LID_ADC_BASELINE 0` measures the closed-box light level at boot (keep the box closed then, like the MPU6050 keep-still step), and `LID_ADC_DELTA` (600 by default) is how much the light must change before the lid counts as open. Raise it if a bright room causes false `lid: open`.
    For the KY-032, `SLOT_ACTIVE_LOW 1` matches the usual module (OUT is LOW with a parcel in front); set 0 if the Serial Monitor shows the slot flip backwards.
@@ -194,16 +190,10 @@ If the ESP32 resets every time the servo moves, power the servo from a separate 
   If it goes down, set `KY013_FLIP 1` in `config.h` and upload again.
 - **Lid light.** Open the lid or cover the KY-018 with your hand. Serial Monitor prints `lid: open`, and `lid: closed` a moment after closing. If a bright lamp keeps it `lid: open`, raise `LID_ADC_DELTA` in `config.h`.
 - **Slot sensor.** Hold your hand 5–10 cm in front of the KY-032. Serial Monitor prints `slot: parcel at slot`, and `slot: empty` when you move away. Flipped? Set `SLOT_ACTIVE_LOW 0` in `config.h`. Wrong range? Turn the KY-032 potentiometer.
-- **Servo.** Run these on C's laptop. The servo should move, and Serial Monitor prints `lock: unlock` or `lock: lock`:
 
-  ```sh
-  docker compose -f server/docker-compose.yml exec mosquitto mosquitto_pub -t parcelbox/cmd/lock -m unlock
-  docker compose -f server/docker-compose.yml exec mosquitto mosquitto_pub -t parcelbox/cmd/lock -m lock
-  ```
+The servo is tested on the Pi (section 6) — it no longer connects to the ESP32.
 
-  If locked and unlocked come out backwards for your latch, swap `LOCK_ANGLE` and `UNLOCK_ANGLE` in `config.h`.
-
-## 6. Raspberry Pi Gateway (fill level, tilt, camera, lock logic)
+## 6. Raspberry Pi Gateway (fill level, tilt, servo lock, camera, lock logic)
 
 Use Raspberry Pi OS (Bookworm) and connect the Pi to the hotspot.
 
@@ -229,6 +219,9 @@ The table uses physical pin numbers. Pin 1 is the corner pin next to the SD card
 | HC-SR04 | Trig | pin 11 (GPIO17) |
 | HC-SR04 | Echo | **Echo → 1 kΩ → pin 7 (GPIO4)**, and **pin 7 → 2 kΩ → GND** (the divider turns 5 V into about 3.3 V) |
 | HC-SR04 | GND | pin 9 (GND) |
+| Servo (lock) | signal (orange/yellow) | pin 12 (GPIO18) |
+| Servo | + (red) | external 5 V supply; Pi pin 2 works for a small SG90 |
+| Servo | − (brown/black) | pin 9 (GND), shared with the servo supply |
 | Camera | ribbon to the CSI port (Pi camera), or USB | |
 
 The lid and slot are not wired to the Pi — the KY-018 and KY-032 on the ESP32 report them on `parcelbox/node/lid` and `parcelbox/node/slot`, and the gateway forwards them as `parcelbox/gw/lid` and `parcelbox/gw/slot`. The HC-SR04 **is** wired here: the gateway reads it and publishes `parcelbox/node/fill` itself.
@@ -261,12 +254,16 @@ python gateway/gateway.py --check
 
 - **Lid and slot** are not checked here — the KY-018 and KY-032 on the ESP32 own them. Test them there (section 5); they reach the dashboard once both boards run with MQTT.
 - **Motion.** Tilt the board and `tilt` should rise above 15°.
+- **Servo.** First test it alone: `python gateway/servo_check.py sweep` (0 → 90 → 180, 2 s per stop). In the real gateway it moves whenever the lock state machine locks or unlocks. Latch backwards? Swap `LOCK_ANGLE`/`UNLOCK_ANGLE`.
 
 Then run it for real (Ctrl+C to stop):
 
 ```sh
 export MQTT_HOST=LAPTOP_IP        # replace with C's laptop IP, for example 192.168.1.50
 export BOX_DEPTH_CM=27            # cm from the HC-SR04 down to the empty box floor; measure after section 7
+export SERVO_PIN=18               # the lock servo's signal pin
+export LOCK_ANGLE=100             # from your servo_check.py travel test; catches the tab
+export UNLOCK_ANGLE=20            # swings clear of the tab
 python gateway/gateway.py
 ```
 
@@ -389,5 +386,5 @@ Copy the text from [`slides-content.md`](slides-content.md) into the course temp
 | Box never unlocks | Check the vision terminal: is the owner name in the OCR text, and is `OWNER_KEYWORDS` set? |
 | OCR text is garbage | Better light, camera closer, bigger/bolder label text |
 | `gemini failed: 429` | Free-tier rate limit. Wait a minute. The lock still works without Gemini |
-| ESP32 resets when the servo moves | Power the servo from a separate 5 V supply with a shared GND |
+| Pi reboots when the servo moves | Power the servo from a separate 5 V supply with a shared GND — pin 2 only for a small SG90 |
 | Gateway prints `imu read failed` | An MPU6050 wire is loose. The box keeps working, but theft detection is off until you fix the wire |

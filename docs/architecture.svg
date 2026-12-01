@@ -23,28 +23,26 @@
   <text x="60" y="168" class="s">KY-013 temperature (analog)</text>
   <text x="60" y="191" class="s">KY-018 lid light (photoresistor)</text>
   <text x="60" y="214" class="s">KY-032 IR slot sensor</text>
-  <text x="60" y="237" class="s">Servo motor lock (actuator)</text>
   <line x1="60" y1="278" x2="350" y2="278" stroke="#9bb8d8"/>
   <text x="60" y="300" class="m">pub  node/env, node/lid,</text>
-  <text x="60" y="318" class="m">     node/slot, node/lock</text>
-  <text x="60" y="358" class="m">sub  cmd/lock</text>
+  <text x="60" y="318" class="m">     node/slot</text>
 
   <rect x="45" y="390" width="320" height="370" rx="10" fill="#eaf7ee" stroke="#2f855a" stroke-width="2"/>
   <text x="60" y="420" class="t">Gateway: Raspberry Pi</text>
   <text x="60" y="450" class="s">HC-SR04 ultrasonic (fill level)</text>
   <text x="60" y="475" class="s">MPU6050 tilt and lift (I2C)</text>
-  <text x="60" y="500" class="s">Camera (photo of the label)</text>
-  <text x="60" y="525" class="s">Lid and slot arrive from the ESP32</text>
-  <text x="60" y="550" class="s">Lock state machine (decides when</text>
-  <text x="60" y="573" class="s">to lock and unlock)</text>
-  <line x1="60" y1="595" x2="350" y2="595" stroke="#9fd3b0"/>
-  <text x="60" y="620" class="m">pub  node/fill, gw/lid,</text>
-  <text x="60" y="640" class="m">     gw/slot, gw/motion,</text>
-  <text x="60" y="660" class="m">     gw/event, gw/snapshot,</text>
-  <text x="60" y="680" class="m">     cmd/lock, gw/approval</text>
-  <text x="60" y="690" class="m">sub  vision/result, cmd/approve,</text>
-  <text x="60" y="710" class="m">     vision/face, node/lid,</text>
-  <text x="60" y="730" class="m">     node/slot</text>
+  <text x="60" y="500" class="s">Servo lock (actuator)</text>
+  <text x="60" y="525" class="s">Camera (photo of the label)</text>
+  <text x="60" y="550" class="s">Lid and slot arrive from the ESP32</text>
+  <text x="60" y="575" class="s">Lock state machine (decides when</text>
+  <text x="60" y="598" class="s">to lock and unlock)</text>
+  <line x1="60" y1="620" x2="350" y2="620" stroke="#9fd3b0"/>
+  <text x="60" y="645" class="m">pub  node/fill, node/lock,</text>
+  <text x="60" y="665" class="m">     gw/lid, gw/slot,</text>
+  <text x="60" y="685" class="m">     gw/motion, gw/event,</text>
+  <text x="60" y="705" class="m">     gw/snapshot, gw/approval</text>
+  <text x="60" y="725" class="m">sub  vision/result, vision/face,</text>
+  <text x="60" y="745" class="m">     cmd/approve, node/lid, node/slot</text>
 
   <rect x="470" y="70" width="810" height="590" rx="14" fill="none" stroke="#a0aec0" stroke-dasharray="8 6"/>
   <text x="490" y="97" class="g">Server laptop (Docker + Python)</text>

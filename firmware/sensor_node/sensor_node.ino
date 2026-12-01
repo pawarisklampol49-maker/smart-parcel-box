@@ -1,6 +1,5 @@
 #include <WiFi.h>
 #include <PubSubClient.h>
-#include <ESP32Servo.h>
 #include "config.h"
 
 // GPIO34 is ADC1. ADC2 pins stop working while Wi-Fi is on.
@@ -10,7 +9,6 @@ static const int PIN_KY013 = 34;
 static const int PIN_LDR = 32;
 // KY-032 IR slot sensor (digital OUT). Digital reads work on any GPIO.
 static const int PIN_SLOT = 26;
-static const int PIN_SERVO = 13;
 
 static const uint32_t PERIOD_MS = 2000;
 // Wi-Fi gets a longer retry gap so a slow join is not restarted mid-way.
@@ -23,10 +21,8 @@ static const float NTC_OHM_25C = 10000.0f;
 static const float NTC_BETA = 3950.0f;
 
 static const char *TOPIC_ENV = "parcelbox/node/env";
-static const char *TOPIC_LOCK = "parcelbox/node/lock";
 static const char *TOPIC_LID = "parcelbox/node/lid";
 static const char *TOPIC_SLOT = "parcelbox/node/slot";
-static const char *TOPIC_CMD = "parcelbox/cmd/lock";
 
 struct Reading {
   bool tempOk;
@@ -38,8 +34,6 @@ struct Reading {
 
 static WiFiClient wifi;
 static PubSubClient mqtt(wifi);
-static Servo servo;
-static bool locked = true;
 static bool lidOpen = false;  // hysteresis state for the KY-018 lid light
 
 // Light level that means "lid closed", captured at boot (the box locks itself, so the
@@ -102,18 +96,6 @@ static Reading readSensors() {
   return r;
 }
 
-static void publishLock() {
-  char msg[24];
-  snprintf(msg, sizeof msg, "{\"locked\": %d}", locked ? 1 : 0);
-  mqtt.publish(TOPIC_LOCK, msg);
-}
-
-static void setLock(bool lockIt) {
-  servo.write(lockIt ? LOCK_ANGLE : UNLOCK_ANGLE);
-  locked = lockIt;
-  publishLock();
-}
-
 static void publishLid(const Reading &r) {
   char msg[40];
   snprintf(msg, sizeof msg, "{\"adc\": %d, \"open\": %d}", r.lidAdc, r.lidOpen ? 1 : 0);
@@ -134,22 +116,11 @@ static void publishReading(const Reading &r) {
   }
   publishLid(r);
   publishSlot(r);
-  publishLock();
 }
 
 static void printReading(const Reading &r) {
   if (r.tempOk) Serial.printf("temp %.1f C  lid %s  slot %d\n", r.tempC, r.lidOpen ? "open" : "closed", r.slotPresent);
   else Serial.printf("temp -- C  lid %s  slot %d\n", r.lidOpen ? "open" : "closed", r.slotPresent);
-}
-
-static void onMessage(char *topic, byte *payload, unsigned int len) {
-  if (len == 6 && memcmp(payload, "unlock", 6) == 0) {
-    Serial.println("lock: unlock");
-    setLock(false);
-  } else if (len == 4 && memcmp(payload, "lock", 4) == 0) {
-    Serial.println("lock: lock");
-    setLock(true);
-  }
 }
 
 static void keepConnected() {
@@ -177,8 +148,6 @@ static void keepConnected() {
     snprintf(id, sizeof id, "parcelbox-node-%012llX", (unsigned long long)ESP.getEfuseMac());
     if (mqtt.connect(id)) {
       Serial.println("mqtt ok");
-      mqtt.subscribe(TOPIC_CMD);
-      publishLock();
     } else {
       Serial.printf("mqtt failed, state %d\n", mqtt.state());
     }
@@ -189,16 +158,11 @@ void setup() {
   Serial.begin(115200);
   pinMode(PIN_SLOT, INPUT);
 
-  ESP32PWM::allocateTimer(0);
-  servo.setPeriodHertz(50);
-  servo.attach(PIN_SERVO, 500, 2400);
-  setLock(true);
-  calibrateLid();  // the box is locked, so the lid should be closed right now
+  calibrateLid();  // keep the box closed, so the lid-light baseline is right
 
   WiFi.mode(WIFI_STA);
   mqtt.setServer(LAPTOP_IP, 1883);
   mqtt.setSocketTimeout(3);
-  mqtt.setCallback(onMessage);
 }
 
 void loop() {

@@ -123,6 +123,20 @@ def read_fill(sensor, depth_cm):
     return cm, pct
 
 
+def open_servo():
+    gpiozero = need("gpiozero")
+    pin = int(env("SERVO_PIN", 18))
+    lock_angle = int(env("LOCK_ANGLE", 90))
+    unlock_angle = int(env("UNLOCK_ANGLE", 0))
+    try:
+        servo = gpiozero.AngularServo(
+            pin, min_angle=0, max_angle=180, min_pulse_width=0.5 / 1000, max_pulse_width=2.5 / 1000
+        )
+    except Exception as e:
+        sys.exit(f"Servo on GPIO{pin} failed ({e}). Check the wiring and the servo power supply.")
+    return servo, lock_angle, unlock_angle
+
+
 def run_check(camera_spec):
     capture = open_camera(camera_spec)
     with open("check.jpg", "wb") as f:
@@ -145,6 +159,7 @@ def run_gateway(camera_spec, cfg):
     bus = open_imu()
     baseline = calibrate(bus)
     fill_sensor, depth_cm = open_fill_sensor()
+    servo, lock_angle, unlock_angle = open_servo()
 
     inbox = queue.Queue()
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
@@ -161,9 +176,11 @@ def run_gateway(camera_spec, cfg):
             "Check MQTT_HOST, that both machines are on the same network, and the firewall."
         )
     client.loop_start()
+    servo.angle = lock_angle  # the box boots locked, like the node did
     client.publish(
         "parcelbox/gw/approval", json.dumps({"pending": 0, "result": "restart"}), qos=1, retain=True
     )
+    client.publish("parcelbox/node/lock", json.dumps({"locked": 1}), retain=True)
     print(f"Gateway running, broker {host}. Ctrl+C to stop.", flush=True)
 
     def publish_json(topic, payload):
@@ -192,8 +209,10 @@ def run_gateway(camera_spec, cfg):
                 client.publish("parcelbox/gw/snapshot", jpeg, qos=1)
                 print(f"snapshot sent ({len(jpeg) // 1024} KB), waiting for vision...", flush=True)
             elif isinstance(action, Command):
-                client.publish("parcelbox/cmd/lock", action.name, qos=1)
-                print(f"command: {action.name}", flush=True)
+                locked_now = action.name == "lock"
+                servo.angle = lock_angle if locked_now else unlock_angle
+                publish_json("parcelbox/node/lock", {"locked": int(locked_now)})
+                print(f"command: {action.name} (servo -> {servo.angle:.0f} degrees)", flush=True)
             elif isinstance(action, Approval):
                 if action.pending:
                     payload = {
