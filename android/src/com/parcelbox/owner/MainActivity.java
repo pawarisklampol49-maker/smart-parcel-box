@@ -1,16 +1,14 @@
 package com.parcelbox.owner;
 
 import android.Manifest;
+import android.animation.LayoutTransition;
 import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
-import android.content.res.Configuration;
-import android.content.res.TypedArray;
 import android.graphics.Bitmap;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
@@ -20,11 +18,12 @@ import android.os.Looper;
 import android.provider.MediaStore;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
-import android.view.ViewGroup;
-import android.widget.Button;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
-import android.widget.ImageView;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -35,52 +34,43 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.text.SimpleDateFormat;
-import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 
 public class MainActivity extends Activity implements State.Listener {
     private static final int REQ_CAMERA = 1;
     private static final int REQ_NOTIFICATIONS = 2;
+    private static final String FACE_MATCHED = "Face matched, box unlocked";
+    private static final String FACE_CHECKING = "Checking your face...";
 
     private SharedPreferences prefs;
     private Uri captureUri;
-
-    private static final Map<String, String> EVENT_LABELS = new HashMap<>();
-    static {
-        EVENT_LABELS.put("unlocked", "Unlocked");
-        EVENT_LABELS.put("locked", "Locked");
-        EVENT_LABELS.put("denied_no_match", "Denied, no match");
-        EVENT_LABELS.put("denied_full", "Denied, box full");
-        EVENT_LABELS.put("theft_alarm", "Theft alarm");
-        EVENT_LABELS.put("vision_timeout", "Vision timeout");
-        EVENT_LABELS.put("approval_requested", "Approval requested");
-        EVENT_LABELS.put("denied_by_owner", "Denied by owner");
-        EVENT_LABELS.put("approval_timeout", "Approval timed out");
-        EVENT_LABELS.put("owner_unlocked", "Owner unlocked (face)");
-        EVENT_LABELS.put("face_denied", "Face not recognized");
-    }
+    private Ui ui;
 
     private final Handler ticker = new Handler(Looper.getMainLooper());
     private final Runnable tick = new Runnable() {
         @Override public void run() {
-            updateCountdown();
+            delivery.tick();
             ticker.postDelayed(this, 1000);
         }
     };
 
-    private boolean night;
-    private int muted, primary;
+    private LinearLayout root, events, open, connForm, connRow;
+    private LayoutTransition transition;
+    private TextView chip, result, face, listeningTo;
+    private GradientDrawable chipDot;
+    private HeroView hero;
+    private DeliveryCard delivery;
+    private Tile lid, inside, temp, alarm;
     private EditText broker;
-    private TextView badge, detail, lock, lid, inside, temp, alarm, face, result, ocr, countdown;
-    private ImageView photo;
-    private LinearLayout card, events;
+    private List<View> runningOrder, stoppedOrder;
 
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         prefs = getSharedPreferences(MqttService.PREFS, MODE_PRIVATE);
         if (saved != null && saved.getString("capture") != null) captureUri = Uri.parse(saved.getString("capture"));
+        ui = new Ui(this);
         buildUi();
 
         if (Build.VERSION.SDK_INT >= 33
@@ -108,87 +98,167 @@ public class MainActivity extends Activity implements State.Listener {
         super.onStop();
         State.listeners.remove(this);
         ticker.removeCallbacks(tick);
+        hero.stopAnimations();
+        delivery.stopAnimations();
     }
 
     private void buildUi() {
-        night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        TypedArray ta = obtainStyledAttributes(new int[] {android.R.attr.textColorSecondary, android.R.attr.textColorPrimary});
-        muted = ta.getColor(0, 0xFF888888);
-        primary = ta.getColor(1, night ? 0xFFFFFFFF : 0xFF000000);
-        ta.recycle();
-
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(16);
-        root.setPadding(pad, pad, pad, pad);
+        root = ui.column();
+        root.setPadding(ui.dp(20), 0, ui.dp(20), ui.dp(26));
         ScrollView scroll = new ScrollView(this);
         scroll.addView(root);
         setContentView(scroll);
 
-        LinearLayout header = new LinearLayout(this);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = text(header, 22);
+        LinearLayout header = ui.row();
+        TextView title = ui.text(28, R.color.text, 700);
         title.setText("Parcel Box");
-        title.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        badge = text(header, 14);
-        badge.setPadding(dp(12), dp(4), dp(12), dp(4));
-        root.addView(header);
-        detail = text(root, 14);
-        detail.setTextColor(muted);
+        title.setLetterSpacing(-0.014f);
+        header.addView(title, ui.weight(0));
+        chip = ui.text(13, R.color.neutral, 600);
+        chip.setPadding(ui.dp(12), ui.dp(7), ui.dp(12), ui.dp(7));
+        chipDot = new GradientDrawable();
+        chipDot.setShape(GradientDrawable.OVAL);
+        chipDot.setSize(ui.dp(8), ui.dp(8));
+        chip.setCompoundDrawablesRelativeWithIntrinsicBounds(chipDot, null, null, null);
+        chip.setCompoundDrawablePadding(ui.dp(7));
+        header.addView(chip);
+        header.setLayoutParams(ui.lp(Ui.MATCH, ui.dp(48), 4));
 
-        card = card(root, pad);
-        card.setBackground(box(night ? 0xFF1A2128 : 0xFFFFFFFF, dp(14), dp(2), night ? 0xFF5AA2FF : 0xFF1D6FD8));
-        heading(card, "Delivery waiting");
-        photo = new ImageView(this);
-        photo.setAdjustViewBounds(true);
-        photo.setMaxHeight(dp(300));
-        card.addView(photo);
-        ocr = text(card, 18);
-        countdown = text(card, 16);
-        countdown.setTextColor(night ? 0xFFF0B252 : 0xFFB26A00);
-        LinearLayout answers = new LinearLayout(this);
-        button(answers, "Allow", v -> answer(MqttService.ACTION_APPROVE));
-        button(answers, "Deny", v -> answer(MqttService.ACTION_DENY));
-        card.addView(answers);
+        hero = new HeroView(ui);
+        hero.setLayoutParams(ui.lp(Ui.MATCH, Ui.WRAP, 10));
 
-        LinearLayout statusCard = card(root, pad);
-        statusCard.setBackground(box(night ? 0xFF1A2128 : 0xFFFFFFFF, dp(14), dp(1), night ? 0xFF2C3640 : 0xFFDDE2E8));
-        heading(statusCard, "Status");
-        LinearLayout r1 = tileRow(statusCard), r2 = tileRow(statusCard), r3 = tileRow(statusCard);
-        lock = tile(r1, "Lock");
-        lid = tile(r1, "Lid");
-        inside = tile(r2, "Parcel inside");
-        temp = tile(r2, "Temperature");
-        alarm = tile(r3, "Theft alarm");
+        delivery = new DeliveryCard(ui, this::answer);
+        delivery.setLayoutParams(ui.lp(Ui.MATCH, Ui.WRAP, 14));
 
-        LinearLayout eventsCard = card(root, pad);
-        eventsCard.setBackground(box(night ? 0xFF1A2128 : 0xFFFFFFFF, dp(14), dp(1), night ? 0xFF2C3640 : 0xFFDDE2E8));
-        heading(eventsCard, "Recent events");
-        events = new LinearLayout(this);
-        events.setOrientation(LinearLayout.VERTICAL);
-        eventsCard.addView(events);
+        result = banner();
+        face = banner();
 
-        result = text(root, 16);
+        open = ui.row();
+        open.setGravity(Gravity.CENTER);
+        open.setMinimumHeight(ui.dp(56));
+        open.setBackground(ui.ripple(ui.round(R.color.btn, 18)));
+        open.setOnClickListener(v -> openCamera());
+        open.addView(ui.icon(R.drawable.ic_face, R.color.btn_text), ui.lp(ui.dp(22), ui.dp(22)));
+        TextView openText = ui.text(16, R.color.btn_text, 600);
+        openText.setText("Open my box");
+        LinearLayout.LayoutParams op = ui.lp(Ui.WRAP, Ui.WRAP);
+        op.leftMargin = ui.dp(10);
+        open.addView(openText, op);
+        open.setLayoutParams(ui.lp(Ui.MATCH, Ui.WRAP, 14));
 
-        button(root, "Open my box", v -> openCamera());
-        face = text(root, 16);
+        LinearLayout grid = ui.column();
+        lid = new Tile(ui, "Lid");
+        inside = new Tile(ui, "Parcel inside");
+        temp = new Tile(ui, "Temperature");
+        alarm = new Tile(ui, "Theft alarm");
+        grid.addView(tileRow(lid, inside, 0));
+        grid.addView(tileRow(temp, alarm, 12));
+        grid.setLayoutParams(ui.lp(Ui.MATCH, Ui.WRAP));
 
+        events = ui.column();
+        events.setPadding(ui.dp(16), ui.dp(6), ui.dp(16), ui.dp(6));
+        events.setBackground(ui.round(R.color.surface, 20, R.color.line));
+        events.setLayoutParams(ui.lp(Ui.MATCH, Ui.WRAP));
+
+        View conn = connectionCard();
+        View statusLabel = sectionLabel("STATUS"), activityLabel = sectionLabel("RECENT ACTIVITY");
+        View connLabel = sectionLabel("CONNECTION");
+        runningOrder = List.of(header, hero, delivery, result, open, face,
+                statusLabel, grid, activityLabel, events, connLabel, conn);
+        stoppedOrder = List.of(header, hero, connLabel, conn, open, result, face,
+                statusLabel, grid, activityLabel, events);
+
+        transition = new LayoutTransition();
+    }
+
+    private TextView banner() {
+        TextView t = ui.text(14, R.color.neutral, 500);
+        t.setPadding(ui.dp(14), ui.dp(11), ui.dp(14), ui.dp(11));
+        t.setLayoutParams(ui.lp(Ui.MATCH, Ui.WRAP, 10));
+        return t;
+    }
+
+    private View sectionLabel(String s) {
+        TextView t = ui.label(s);
+        t.setPadding(ui.dp(4), 0, ui.dp(4), 0);
+        LinearLayout.LayoutParams p = ui.lp(Ui.MATCH, Ui.WRAP, 22);
+        p.bottomMargin = ui.dp(10);
+        t.setLayoutParams(p);
+        return t;
+    }
+
+    private LinearLayout tileRow(Tile a, Tile b, float top) {
+        LinearLayout r = ui.row();
+        r.setGravity(Gravity.NO_GRAVITY);
+        r.addView(a, ui.weight(0));
+        LinearLayout.LayoutParams bp = ui.weight(0);
+        bp.leftMargin = ui.dp(12);
+        r.addView(b, bp);
+        r.setLayoutParams(ui.lp(Ui.MATCH, Ui.WRAP, top));
+        return r;
+    }
+
+    private View connectionCard() {
+        LinearLayout card = ui.column();
+        int pad = ui.dp(16);
+        card.setPadding(pad, pad, pad, pad);
+        card.setBackground(ui.round(R.color.surface, 20, R.color.line));
+        card.setLayoutParams(ui.lp(Ui.MATCH, Ui.WRAP));
+
+        connForm = ui.column();
+        TextView hint = ui.text(13, R.color.text2, 400);
+        hint.setText("Type the IP address of the laptop that runs the server. The phone must be on the same hotspot.");
+        hint.setLineHeight(ui.dp(18));
+        hint.setPadding(ui.dp(2), 0, ui.dp(2), 0);
+        connForm.addView(hint);
         broker = new EditText(this);
-        broker.setHint("Broker IP or IP:port");
+        broker.setTextSize(16);
+        broker.setTextColor(ui.color(R.color.text));
+        broker.setHintTextColor(ui.color(R.color.text2));
+        broker.setHint("Laptop IP, for example 192.168.1.50");
         broker.setSingleLine();
         broker.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        broker.setImeOptions(EditorInfo.IME_ACTION_GO);
+        broker.setOnEditorActionListener((v, action, e) -> {
+            // A hardware Enter calls this on key down and again on key up.
+            if (e == null || e.getAction() == KeyEvent.ACTION_DOWN) startListening();
+            return true;
+        });
+        broker.setPadding(ui.dp(14), 0, ui.dp(14), 0);
+        broker.setBackground(ui.round(R.color.field, 14, R.color.line));
         broker.setText(prefs.getString(MqttService.PREF_BROKER, ""));
-        root.addView(broker);
+        connForm.addView(broker, ui.lp(Ui.MATCH, ui.dp(50), 12));
+        connForm.addView(ui.button("Start listening", 50, 16, 15, R.color.btn, R.color.btn_text, v -> startListening()),
+                ui.lp(Ui.MATCH, Ui.WRAP, 12));
+        card.addView(connForm);
 
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        button(row, "Start listening", v -> startListening());
-        button(row, "Stop", v -> startService(new Intent(this, MqttService.class).setAction(MqttService.ACTION_STOP)));
-        root.addView(row);
+        connRow = ui.row();
+        LinearLayout words = ui.column();
+        TextView small = ui.text(13, R.color.text2, 400);
+        small.setText("Listening to");
+        words.addView(small);
+        listeningTo = ui.text(15, R.color.text, 400);
+        words.addView(listeningTo, ui.lp(Ui.MATCH, Ui.WRAP, 3));
+        connRow.addView(words, ui.weight(0));
+        TextView stop = ui.text(14, R.color.alert, 600);
+        stop.setText("Stop");
+        stop.setGravity(Gravity.CENTER);
+        stop.setMinHeight(ui.dp(48));
+        stop.setBackground(ui.pill(R.color.alert_soft, 12, 6.5f));
+        stop.setPadding(ui.dp(14), 0, ui.dp(14), 0);
+        stop.setOnClickListener(v -> startService(new Intent(this, MqttService.class).setAction(MqttService.ACTION_STOP)));
+        connRow.addView(stop);
+        // The 48 dp Stop target is taller than its pill, so pull the row in to keep the card's 16 dp look.
+        LinearLayout.LayoutParams rp = ui.lp(Ui.MATCH, Ui.WRAP, -6);
+        rp.bottomMargin = ui.dp(-6);
+        card.addView(connRow, rp);
+        return card;
     }
 
     private void startListening() {
         prefs.edit().putString(MqttService.PREF_BROKER, broker.getText().toString().trim()).apply();
+        getSystemService(InputMethodManager.class).hideSoftInputFromWindow(broker.getWindowToken(), 0);
+        broker.clearFocus();
         startForegroundService(new Intent(this, MqttService.class).setAction(MqttService.ACTION_START));
     }
 
@@ -199,58 +269,103 @@ public class MainActivity extends Activity implements State.Listener {
     @Override
     public void changed() {
         String st = State.status;
-        badge.setText(st.equals("Connected") ? "connected" : st.equals("Stopped") ? "stopped" : "reconnecting");
-        int c = st.equals("Connected") ? (night ? 0xFF4CC47F : 0xFF1B8A4B) : st.equals("Stopped") ? muted : (night ? 0xFFF0B252 : 0xFFB26A00);
-        badge.setTextColor(c);
-        badge.setBackground(box(0, dp(20), dp(1), c));
-        detail.setText(st);
-        detail.setVisibility(st.equals("Connected") || st.equals("Stopped") ? View.GONE : View.VISIBLE);
+        boolean running = !st.equals("Stopped");
+        boolean live = st.equals("Connected");
+        arrange(running ? runningOrder : stoppedOrder);
 
-        lock.setText(State.locked < 0 ? "-" : State.locked == 1 ? "Locked" : "Unlocked");
-        lid.setText(State.lid < 0 ? "-" : State.lid == 1 ? "Open" : "Closed");
-        inside.setText(State.inside < 0 ? "-" : State.inside == 1 ? "Yes" : "No");
-        temp.setText(Double.isNaN(State.tempC) ? "-" : String.format(Locale.ROOT, "%.1f \u00B0C", State.tempC));
-        alarm.setText(State.alarm < 0 ? "-" : State.alarm == 1 ? "ALARM" : "Off");
-        alarm.setTextColor(State.alarm == 1 ? (night ? 0xFFFF7468 : 0xFFC9362B) : primary);
-
-        events.removeAllViews();
-        SimpleDateFormat fmt = new SimpleDateFormat("HH:mm:ss", Locale.ROOT);
-        for (State.Event e : State.events) {
-            LinearLayout line = new LinearLayout(this);
-            TextView time = text(line, 14);
-            time.setText(fmt.format(e.time));
-            time.setTextColor(muted);
-            time.setPadding(0, dp(4), dp(12), dp(4));
-            TextView label = text(line, 14);
-            label.setText(EVENT_LABELS.getOrDefault(e.name, e.name));
-            label.setPadding(0, dp(4), 0, dp(4));
-            events.addView(line);
-        }
-        if (State.events.isEmpty()) {
-            TextView none = text(events, 14);
-            none.setText("No events yet");
-            none.setTextColor(muted);
-        }
+        Tone chipTone = live ? Tone.OK : running ? Tone.WARN : Tone.NONE;
+        chip.setText(live ? "Live" : running ? "Connecting" : "Offline");
+        chip.setTextColor(ui.color(chipTone.fg));
+        chipDot.setColor(ui.color(chipTone.fg));
+        chip.setBackground(ui.round(chipTone.soft, 999));
 
         State.Request r = State.request;
-        card.setVisibility(r == null ? View.GONE : View.VISIBLE);
-        if (r != null) {
-            photo.setVisibility(r.photo == null ? View.GONE : View.VISIBLE);
-            photo.setImageBitmap(r.photo);
-            ocr.setText(r.ocr.isEmpty() ? r.caption : r.ocr);
-            updateCountdown();
-        }
-        result.setText(State.result);
-        result.setVisibility(State.result.isEmpty() ? View.GONE : View.VISIBLE);
-        face.setText(State.face);
-        face.setVisibility(State.face.isEmpty() ? View.GONE : View.VISIBLE);
+        Hero h = Hero.of(st, State.locked, State.alarm);
+        hero.bind(h, h.subtitle(st, r != null, State.lid, State.inside));
+        delivery.setVisibility(r == null ? View.GONE : View.VISIBLE);
+        if (r != null) delivery.bind(r);
+
+        showBanner(result, State.result, Tone.NONE);
+        String f = State.face;
+        showBanner(face, f, f.equals(FACE_MATCHED) ? Tone.OK : f.equals(FACE_CHECKING) ? Tone.NONE : Tone.ALERT);
+        open.setEnabled(live);
+        open.setAlpha(live ? 1f : 0.4f);
+
+        lid.bind(State.lid < 0 ? "-" : State.lid == 1 ? "Open" : "Closed",
+                State.lid < 0 ? Tone.NONE : State.lid == 1 ? Tone.WARN : Tone.OK,
+                State.lid == 1 ? R.drawable.ic_lidopen : R.drawable.ic_lid);
+        inside.bind(State.inside < 0 ? "-" : State.inside == 1 ? "Yes" : "No",
+                State.inside == 1 ? Tone.INFO : Tone.NONE, R.drawable.ic_parcel);
+        temp.bind(Double.isNaN(State.tempC) ? "-" : String.format(Locale.ROOT, "%.1f °C", State.tempC),
+                Tone.NONE, R.drawable.ic_temp);
+        alarm.bind(State.alarm < 0 ? "-" : State.alarm == 1 ? "ALARM" : "Quiet",
+                State.alarm < 0 ? Tone.NONE : State.alarm == 1 ? Tone.ALERT : Tone.OK,
+                State.alarm == 1 ? R.drawable.ic_alert : R.drawable.ic_shield);
+
+        showEvents(State.events);
+        connForm.setVisibility(running ? View.GONE : View.VISIBLE);
+        connRow.setVisibility(running ? View.VISIBLE : View.GONE);
+        listeningTo.setText(prefs.getString(MqttService.PREF_BROKER, ""));
     }
 
-    private void updateCountdown() {
-        State.Request r = State.request;
-        if (r == null) return;
-        long left = Math.max(0, (r.deadline - System.currentTimeMillis() + 999) / 1000);
-        countdown.setText(left + " s left to answer");
+    /** Puts the sections in the order for the current mode. Reordering skips the layout animation. */
+    private void arrange(List<View> order) {
+        boolean same = root.getChildCount() == order.size();
+        for (int i = 0; same && i < order.size(); i++) same = root.getChildAt(i) == order.get(i);
+        if (same) return;
+        root.setLayoutTransition(null);
+        root.removeAllViews();
+        for (View v : order) root.addView(v);
+        root.setLayoutTransition(transition);
+    }
+
+    private void showBanner(TextView t, String text, Tone tone) {
+        t.setText(text);
+        t.setTextColor(ui.color(tone.fg));
+        t.setBackground(ui.round(tone.soft, 14));
+        t.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    private void showEvents(List<State.Event> list) {
+        events.removeAllViews();
+        if (list.isEmpty()) {
+            TextView none = ui.text(15, R.color.text2, 400);
+            none.setText("No activity yet");
+            none.setGravity(Gravity.CENTER_VERTICAL);
+            events.addView(none, ui.lp(Ui.MATCH, ui.dp(46)));
+            return;
+        }
+        SimpleDateFormat fmt = new SimpleDateFormat("HH:mm:ss", Locale.ROOT);
+        for (int i = 0; i < list.size(); i++) {
+            State.Event e = list.get(i);
+            EventKind k = EventKind.of(e.name);
+            Tone tone = k == null ? Tone.NONE : k.tone;
+            FrameLayout line = new FrameLayout(this);
+            if (list.size() > 1) {
+                View rail = new View(this);
+                rail.setBackgroundColor(ui.color(R.color.line));
+                int top = i == 0 ? ui.dp(23) : 0, bottom = i == list.size() - 1 ? ui.dp(23) : ui.dp(46);
+                FrameLayout.LayoutParams rp = new FrameLayout.LayoutParams(ui.dp(1), bottom - top);
+                rp.topMargin = top;
+                rp.leftMargin = ui.dp(4.5f);
+                line.addView(rail, rp);
+            }
+            LinearLayout content = ui.row();
+            View dot = new View(this);
+            dot.setBackground(ui.oval(tone.fg));
+            content.addView(dot, ui.lp(ui.dp(10), ui.dp(10)));
+            TextView label = ui.text(15, R.color.text, 400);
+            label.setText(k == null ? e.name : k.label);
+            LinearLayout.LayoutParams lp = ui.weight(0);
+            lp.leftMargin = ui.dp(12);
+            content.addView(label, lp);
+            TextView time = ui.text(13, R.color.text2, 400);
+            time.setFontFeatureSettings("tnum");
+            time.setText(fmt.format(e.time));
+            content.addView(time);
+            line.addView(content, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+            events.addView(line, ui.lp(Ui.MATCH, ui.dp(46)));
+        }
     }
 
     private void openCamera() {
@@ -282,7 +397,7 @@ public class MainActivity extends Activity implements State.Listener {
             getContentResolver().delete(uri, null, null);
             return;
         }
-        State.face = "Checking your face...";
+        State.face = FACE_CHECKING;
         changed();
         new Thread(() -> sendSelfie(uri)).start();
     }
@@ -309,78 +424,5 @@ public class MainActivity extends Activity implements State.Listener {
         }
         if (error != null) State.face = error;
         State.changed();
-    }
-
-    private LinearLayout card(ViewGroup parent, int pad) {
-        LinearLayout c = new LinearLayout(this);
-        c.setOrientation(LinearLayout.VERTICAL);
-        c.setPadding(pad, pad, pad, pad);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(12);
-        parent.addView(c, lp);
-        return c;
-    }
-
-    private GradientDrawable box(int fill, int radius, int stroke, int strokeColor) {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(fill);
-        d.setCornerRadius(radius);
-        d.setStroke(stroke, strokeColor);
-        return d;
-    }
-
-    private void heading(ViewGroup parent, String label) {
-        TextView t = text(parent, 12);
-        t.setText(label.toUpperCase(Locale.ROOT));
-        t.setTextColor(muted);
-        t.setLetterSpacing(0.06f);
-    }
-
-    private LinearLayout tileRow(ViewGroup parent) {
-        LinearLayout r = new LinearLayout(this);
-        r.setOrientation(LinearLayout.HORIZONTAL);
-        parent.addView(r, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        return r;
-    }
-
-    private TextView tile(LinearLayout row, String label) {
-        LinearLayout t = new LinearLayout(this);
-        t.setOrientation(LinearLayout.VERTICAL);
-        t.setPadding(dp(10), dp(8), dp(10), dp(8));
-        t.setBackground(box(night ? 0xFF0F1419 : 0xFFF4F6F9, dp(10), 0, 0));
-        TextView value = text(t, 20);
-        value.setTypeface(null, Typeface.BOLD);
-        value.setPadding(0, 0, 0, 0);
-        TextView caption = text(t, 12);
-        caption.setText(label);
-        caption.setTextColor(muted);
-        caption.setPadding(0, 0, 0, 0);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-        lp.setMargins(dp(4), dp(4), dp(4), dp(4));
-        row.addView(t, lp);
-        return value;
-    }
-
-    private TextView text(ViewGroup parent, int sp) {
-        TextView t = new TextView(this);
-        t.setTextSize(sp);
-        t.setTextColor(primary);
-        t.setPadding(0, dp(8), 0, dp(8));
-        parent.addView(t);
-        return t;
-    }
-
-    private Button button(ViewGroup parent, String label, View.OnClickListener l) {
-        Button b = new Button(this);
-        b.setText(label);
-        b.setOnClickListener(l);
-        parent.addView(b, parent instanceof LinearLayout && ((LinearLayout) parent).getOrientation() == LinearLayout.HORIZONTAL
-                ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1)
-                : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        return b;
-    }
-
-    private int dp(int v) {
-        return Math.round(v * getResources().getDisplayMetrics().density);
     }
 }

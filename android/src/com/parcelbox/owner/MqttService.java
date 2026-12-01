@@ -235,9 +235,10 @@ public class MqttService extends Service implements MqttCallbackExtended {
             Bitmap photo = null;
             String b64 = o.optString("photo");
             if (!b64.isEmpty()) photo = Img.decodeUpright(Base64.decode(b64, Base64.DEFAULT), 1024);
+            // The Pi clock can be minutes off, so count from when the phone received it.
+            long now = System.currentTimeMillis();
             State.Request r = new State.Request(since, o.optString("ocr_text"), o.optString("caption"), photo,
-                    // The Pi clock can be minutes off, so count from when the phone received it.
-                    System.currentTimeMillis() + o.optInt("timeout_s", 30) * 1000L);
+                    now, now + o.optInt("timeout_s", 30) * 1000L);
             State.request = r;
             State.result = "";
             postAlert(r);

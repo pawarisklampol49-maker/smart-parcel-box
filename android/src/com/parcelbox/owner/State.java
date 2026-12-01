@@ -19,13 +19,15 @@ final class State {
         final String ocr;
         final String caption;
         final Bitmap photo;
+        final long received;
         final long deadline;
 
-        Request(long since, String ocr, String caption, Bitmap photo, long deadline) {
+        Request(long since, String ocr, String caption, Bitmap photo, long received, long deadline) {
             this.since = since;
             this.ocr = ocr;
             this.caption = caption;
             this.photo = photo;
+            this.received = received;
             this.deadline = deadline;
         }
     }
