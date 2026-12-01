@@ -29,7 +29,7 @@ Both boards connect to C's laptop over the hotspot, so `LAPTOP_IP` is always the
 
 ## 1. Parts checklist
 
-You have: ESP32, Raspberry Pi, camera, servo motor, Ultrasonic (HC-SR04), MPU6050, KY-013, KY-018, KY-032, KY-033, breadboard.
+You have: ESP32-S3, Raspberry Pi, camera, servo motor, Ultrasonic (HC-SR04), MPU6050, KY-013, KY-018, KY-033, breadboard.
 
 The servo is the lock. It is the only part that counts as an actuator. A buzzer or an LED does **not** count.
 The servo is wired to the Pi. Power it from an external 5 V supply (section 6). A Pi 5 V pin is fine only for a small SG90.
@@ -93,7 +93,7 @@ docker compose -f server/docker-compose.yml up -d
 
 The broker also serves a small web app for the owner's phone. Connect the phone to the hotspot and open `http://LAPTOP_IP:9001`. To use it like an app, choose **Add to Home Screen** (the Chrome menu on Android, the Share button in Safari on iPhone).
 
-It shows the lock, lid, fill level, **Parcel inside** (Yes or No), temperature and theft alarm, and the latest events. When a label has readable text but no name from the allow list (`OWNER_KEYWORDS`, section 4), the box stays locked and the app shows the photo with **Open box** and **Keep locked**. You have 60 seconds. **Open box** unlocks the box. **Keep locked**, or no answer, keeps it locked. To change the 60 seconds, set `APPROVAL_TIMEOUT` on the Pi before you start the gateway.
+It shows the lock, lid, **Parcel inside** (Yes or No), temperature and theft alarm, and the latest events. When a label has readable text but no name from the allow list (`OWNER_KEYWORDS`, section 4), the box stays locked and the app shows the photo with **Open box** and **Keep locked**. You have 60 seconds. **Open box** unlocks the box. **Keep locked**, or no answer, keeps it locked. To change the 60 seconds, set `APPROVAL_TIMEOUT` on the Pi before you start the gateway.
 
 ### Android app (APK)
 
@@ -107,7 +107,7 @@ The Android app does the same job with real notifications, so it alerts you even
 
 2. Open the APK on the phone. If you built it, copy `android/build/parcelbox.apk` to the phone first (USB cable, or send it to yourself in a chat app). Allow **Install unknown apps** when Android asks.
 3. Open **Parcel Box**. In the **Connection** card, type `LAPTOP_IP`, tap **Start listening**, and allow notifications. The chip at the top turns **Live**, and a quiet "listening" notification stays while it runs. **Stop** ends it.
-4. The state card at the top reads **Locked**, **Unlocked**, **Theft alarm**, **Not connected**, **Connecting** or **Waiting**. The **Status** tiles show **Lid** and **Parcel inside**, a full-width **Fill** meter, then **Temperature** and **Theft alarm**. At 85 % full or more the Fill label reads **Fill · box is full**. **Recent activity** lists the latest events.
+4. The state card at the top reads **Locked**, **Unlocked**, **Theft alarm**, **Not connected**, **Connecting** or **Waiting**. The **Status** tiles show **Lid**, **Parcel inside**, **Temperature** and **Theft alarm**. **Recent activity** lists the latest events.
 5. When a label names someone who is not on the allow list, the phone shows the photo with **Allow** and **Deny**, and the app shows a **Delivery waiting** card with a countdown. **Open my box** takes a selfie for face unlock.
 
 If alerts stop when the screen is off, set the app's battery use to **Unrestricted** in Android settings.
@@ -155,53 +155,51 @@ The owner can open the box with a selfie from the Android app. The laptop checks
 2. After the fifth photo it starts checking faces by itself. Next time, start it without `--enroll`: `python vision/face_service.py`. Keep it running in its own terminal next to `vision_service.py`.
 3. A score of 0.363 or more counts as a match. To make it stricter, set `OWNER_FACE_THRESHOLD`, for example `export OWNER_FACE_THRESHOLD=0.45`.
 
-## 5. ESP32 Sensor Node (temperature, lid light, slot sensor, parcel-inside sensor)
+## 5. ESP32-S3 Sensor Node (temperature, lid light, parcel-inside sensor)
+
+The board is an **ESP32-S3**. On a classic ESP32, GPIO6 to GPIO11 are wired to the flash chip, so this wiring needs the S3.
 
 ### Wiring
 
-| Part | Part pin | ESP32 pin |
+| Part | Part pin | ESP32-S3 pin |
 |---|---|---|
-| KY-013 temperature | S | GPIO34 |
+| KY-013 temperature | S | GPIO8 |
 | KY-013 | middle pin (+) | 3V3 |
 | KY-013 | − | GND |
-| KY-018 light (lid) | S (AO) | GPIO32 |
+| KY-018 light (lid) | S (AO) | GPIO6 |
 | KY-018 | middle pin (+) | 3V3 |
 | KY-018 | − | GND |
 | KY-033 IR (parcel inside) | + | 3V3 |
 | KY-033 | GND | GND |
 | KY-033 | OUT | GPIO7 |
-| KY-032 IR (slot) | + | 3V3 |
-| KY-032 | GND | GND |
-| KY-032 | OUT | GPIO26 |
 
-GPIO34 and GPIO32 are ADC1 pins, so the two analog sensors keep working while Wi-Fi is on.
-GPIO6 to GPIO11 on a classic ESP32 are wired to its flash chip, so GPIO7 works for the KY-033 only on an ESP32-S3. On a classic ESP32, move the KY-033 OUT wire to a free pin and change `PIN_INSIDE` in `sensor_node.ino` to match.
+GPIO8 and GPIO6 are ADC1 pins on the S3, so the two analog sensors keep working while Wi-Fi is on.
 Some KY-033 boards label their pins G, V+ and S. They are GND, + and OUT.
-The ESP32 has only these four sensors and runs on USB power. The servo is on the Pi (section 6).
+The ESP32-S3 has only these three sensors and runs on USB power. It has no actuator and subscribes to no topic. The servo is on the Pi (section 6).
 
 ### Flash
+
+The board already runs the sensor teammate's sketch, which uses the pins in the table above. The copy in `firmware/sensor_node/` is older and uses other pins, so flash the teammate's sketch.
 
 1. Install **Arduino IDE 2**.
 2. Add the ESP32 boards. Under **File → Preferences → Additional boards manager URLs**, add
    `https://espressif.github.io/arduino-esp32/package_esp32_index.json`, then in **Boards Manager** install **esp32 by Espressif**.
 3. In **Library Manager**, install **PubSubClient** (by Nick O'Leary).
-4. In `firmware/sensor_node/`, copy `config.example.h` to **`config.h`**. Fill in your hotspot name, password and `LAPTOP_IP` (C's laptop, not the computer you flash from).
+4. Put a **`config.h`** next to the sketch. If the teammate has none, copy `firmware/sensor_node/config.example.h`. Fill in your hotspot name, password and `LAPTOP_IP` (C's laptop, not the computer you flash from).
    For the KY-018, `LID_ADC_BASELINE 0` measures the closed-box light level at boot (keep the box closed then, like the MPU6050 keep-still step), and `LID_ADC_DELTA` (600 by default) is how much the light must change before the lid counts as open. Raise it if a bright room causes false `lid: open`.
-   For the KY-032, `SLOT_ACTIVE_LOW 1` matches the usual module, whose OUT is LOW with a parcel in front. `INSIDE_ACTIVE_LOW` does the same for the KY-033.
-5. Open `firmware/sensor_node/sensor_node.ino`, select board **ESP32 Dev Module** (**ESP32S3 Dev Module** for an S3), choose the port, then click **Upload**.
-   If the upload hangs at `Connecting...`, hold the **BOOT** button on the ESP32 until it starts.
-6. Open **Serial Monitor** at **115200**. Boot prints the KY-018 calibration line, then reports Wi-Fi and MQTT connected. After that it prints a line every 2 s like `temp 29.8 C  lid closed  slot 0  inside 0`.
-   If Serial Monitor stays blank on an S3 board, plug the USB cable into the port labelled **COM** or **UART**, or set **Tools → USB CDC On Boot → Enabled** and upload again.
+5. Open the sketch, select board **ESP32S3 Dev Module**, choose the port, then click **Upload**.
+   If the upload hangs at `Connecting...`, hold the **BOOT** button on the ESP32-S3 until it starts.
+6. Open **Serial Monitor** at **115200**. Boot prints the KY-018 calibration line, then reports Wi-Fi and MQTT connected. After that it prints a line every 2 s with the temperature, the lid state and whether a parcel is inside.
+   If Serial Monitor stays blank, plug the USB cable into the port labelled **COM** or **UART**, or set **Tools → USB CDC On Boot → Enabled** and upload again.
 
 ### Test
 
 - **Temperature.** Pinch the KY-013 between your fingers. The temperature must go **up**.
   If it goes down, set `KY013_FLIP 1` in `config.h` and upload again.
 - **Lid light.** Open the lid or cover the KY-018 with your hand. Serial Monitor prints `lid: open`, and `lid: closed` a moment after closing. If a bright lamp keeps it `lid: open`, raise `LID_ADC_DELTA` in `config.h`.
-- **Parcel-inside sensor.** Lay a white card flat on the KY-033's two sensor eyes. Serial Monitor reports a parcel inside, and no parcel when you lift the card. The KY-033 sees only about 1 cm, and black surfaces do not reflect its infrared, so test with something light and close. If it never changes, turn the small potentiometer on the KY-033. Flipped? Set `INSIDE_ACTIVE_LOW 0` in `config.h`.
-- **Slot sensor.** Hold your hand 5–10 cm in front of the KY-032. Serial Monitor prints `slot: parcel at slot`, and `slot: empty` when you move away. Flipped? Set `SLOT_ACTIVE_LOW 0` in `config.h`. Wrong range? Turn the KY-032 potentiometer.
+- **Parcel-inside sensor.** Lay a white card flat on the KY-033's two sensor eyes. Serial Monitor reports a parcel inside, and no parcel when you lift the card. The KY-033 sees only about 1 cm, and black surfaces do not reflect its infrared, so test with something light and close. If it never changes, turn the small potentiometer on the KY-033.
 
-## 6. Raspberry Pi Gateway (fill level, tilt, camera, servo lock)
+## 6. Raspberry Pi Gateway (photo trigger, tilt, camera, servo lock)
 
 Use Raspberry Pi OS (Bookworm) and connect the Pi to the hotspot.
 
@@ -223,7 +221,7 @@ The table uses physical pin numbers. Pin 1 is the corner pin next to the SD card
 | MPU6050 | GND | pin 6 (GND) |
 | MPU6050 | SDA | pin 3 (GPIO2) |
 | MPU6050 | SCL | pin 5 (GPIO3) |
-| HC-SR04 (fill) | VCC | pin 2 (5 V) |
+| HC-SR04 (parcel on the drop zone) | VCC | pin 2 (5 V) |
 | HC-SR04 | Trig | pin 11 (GPIO17) |
 | HC-SR04 | Echo | **Echo → 1 kΩ → pin 7 (GPIO4)**, and **pin 7 → 2 kΩ → GND** (the divider turns 5 V into about 3.3 V) |
 | HC-SR04 | GND | pin 9 (GND) |
@@ -232,9 +230,9 @@ The table uses physical pin numbers. Pin 1 is the corner pin next to the SD card
 | Servo | − (brown or black) | pin 14 (GND), together with the external supply's − |
 | Camera | ribbon to the CSI port (Pi camera), or USB | |
 
-The HC-SR04 hangs at the top of the left wall and points down at the parcels. The gateway reads it, turns the distance into the fill level with `BOX_DEPTH_CM` (below) and publishes `parcelbox/node/fill`. At 85 % full or more (`FULL_PCT`) the box refuses new parcels, and Events shows `denied_full`.
+The HC-SR04 is the photo trigger. It sits outside the box and looks at the drop zone. A parcel within `SLOT_NEAR_CM` (20 cm) counts as present, and it counts as gone again at `SLOT_FAR_CM` (30 cm) or more. With nothing there it reads well over 50 cm. The gateway publishes `parcelbox/gw/slot` with `present` (0 or 1) and `distance_cm`, and takes the photo when a parcel newly appears.
 The servo is the lock, and the gateway moves it itself. It reports the lock state on `parcelbox/node/lock`. A stall on pin 4 can pull the Pi's 5 V down and reset the Pi, so give the servo an external 5 V supply unless it is a small SG90. The servo, its supply and the Pi must share one ground.
-The lid, slot and parcel-inside sensors are not wired to the Pi. The KY-018, KY-032 and KY-033 on the ESP32 report them on `parcelbox/node/lid`, `parcelbox/node/slot` and `parcelbox/node/inside`, and the gateway forwards the lid and slot as `parcelbox/gw/lid` and `parcelbox/gw/slot`. A parcel that newly appears at the KY-032 slot sensor makes the gateway take the photo.
+The lid and the parcel-inside sensor are not wired to the Pi. The KY-018 on the ESP32 reports the lid on `parcelbox/node/lid`, and the gateway forwards it as `parcelbox/gw/lid`. The KY-033 on the ESP32 reports whether a parcel is inside on `parcelbox/node/tracking`. The dashboard and the apps also accept the older name `parcelbox/node/inside`.
 
 To check the MPU6050, run `i2cdetect -y 1`. It must show **68**.
 
@@ -262,10 +260,12 @@ python gateway/gateway.py --check
 
 `--check` saves one photo as `check.jpg` (open it and check the label would be readable), then prints the sensors every half second:
 
-- **Lid, slot and parcel inside** are not checked here. The KY-018, KY-032 and KY-033 on the ESP32 own them. Test them there (section 5). They reach the dashboard once both boards run with MQTT.
+- **Lid and parcel inside** are not checked here. The KY-018 and KY-033 on the ESP32 own them. Test them there (section 5). They reach the dashboard once both boards run with MQTT.
 - **Motion.** Tilt the board and `tilt` should rise above 15°.
 
 To test the HC-SR04 by itself, stop the gateway and run `python gateway/hcsr04_check.py`. It prints the distance every half second. Hold your hand about 15 cm in front of the sensor, and the reading must be close to 15 cm. `no echo` means the Echo divider or a wire is wrong.
+
+To tune the photo trigger after the box build (section 7), run `python gateway/hcsr04_check.py` again. Read the distance with nothing on the drop zone, then with a parcel on it. Set `SLOT_NEAR_CM` and `SLOT_FAR_CM` between the two readings, with `SLOT_NEAR_CM` the smaller one. The defaults are 20 and 30.
 
 To test the servo, stop the gateway and run `python gateway/servo_check.py`. The arm swings between the lock angle (90°) and the unlock angle (0°) every 2 seconds, and the terminal prints `locked (90°)` and `unlocked (0°)`. Ctrl+C stops it. The optional arguments are the pin, the lock angle and the unlock angle. If locked and unlocked come out backwards for your latch, swap the angles, as in `python gateway/servo_check.py 18 0 90`.
 
@@ -273,12 +273,15 @@ Then run it for real (Ctrl+C to stop):
 
 ```sh
 export MQTT_HOST=LAPTOP_IP        # replace with C's laptop IP, for example 192.168.1.50
-export BOX_DEPTH_CM=27            # cm from the HC-SR04 down to the empty box floor; measure after section 7
+export SLOT_NEAR_CM=20            # a parcel closer than this to the HC-SR04 is present
+export SLOT_FAR_CM=30             # farther than this, the drop zone is empty again
 export SERVO_PIN=18               # the lock servo's signal pin
 export LOCK_ANGLE=90              # from your servo_check.py travel test; catches the tab
 export UNLOCK_ANGLE=0             # swings clear of the tab
 python gateway/gateway.py
 ```
+
+The HC-SR04 pins are settings too. `SLOT_TRIG_PIN` defaults to 17 and `SLOT_ECHO_PIN` to 4, which match the wiring above.
 
 At start the gateway calibrates the MPU6050 and the ESP32 calibrates the KY-018, so **keep the box still and closed for 2 seconds**.
 
@@ -295,10 +298,9 @@ Don't stick double-sided tape or Velcro on the boards or sensors.
 - **Lid sensor.** Glue a small cardboard pocket to the top of the front wall near the lid seam, and tape the KY-018 into it, so opening the lid lets light in and closing leaves it dark. Its wires go to the ESP32. The 10 cm wall doesn't block the boards' own light, so cover the ESP32's red power LED and the Pi's LEDs with masking tape.
 - **Pi and camera.** The camera has to be outside to see the label, and its ribbon is only 20 cm. So the Pi can't lie on the floor itself. Set it on a small cardboard box (about 12 cm tall) at the right end of the electronics corner, with a strip of masking tape so it can't slide. Pass the ribbon through a thin slit near the top of the front wall. Glue a short post to the outside of the front wall so the camera sits about 8 cm above the top edge, looking down. Lay the camera face down on a cardboard tray glued to the post, with a hole for the lens, and hold it with a strip of masking tape. Keep tape off the lens. Don't fold the ribbon sharply.
 - **Drop zone.** Mark a square on the floor in front of the box with tape. The courier puts the parcel there with the label facing up, about 20 cm below the camera. Light the label well. OCR fails in the dark.
-- **Slot sensor.** Tape the KY-032 low on the outside of the front wall (about 6 cm up), pointing at the drop zone. A parcel on the drop zone, 5–10 cm in front of it, triggers the photo. Keep its two LEDs uncovered. Pass its wires through a small hole. They run to the ESP32.
+- **Ultrasonic (photo trigger).** Cut two holes in a cardboard strip, so the ultrasonic's two round sensors push through and hold. Glue the strip low on the outside of the front wall (about 6 cm up), pointing at the drop zone. A parcel on the drop zone sits within 20 cm of it, and that triggers the photo. With nothing on the drop zone it must read well over 30 cm, so keep the space in front of it clear. Pass its wires through a small hole. They run to the Pi.
 - **Parcel-inside sensor.** Tape the KY-033 flat on the floor of the parcel side, in the middle, with its two sensor eyes facing up. It sees only about 1 cm, so a parcel must lie right on it. Black surfaces do not reflect its infrared. If the KY-033 board has a small LED, cover it with masking tape, because its light reaches the KY-018 like the boards' LEDs do. Keep tape off the two sensor eyes at its tip. Its wires run to the ESP32.
-- **ESP32.** Lay its breadboard flat on the floor of the electronics corner, left half. If the breadboard is borrowed too, don't peel off its sticky back. The lid-light, slot-sensor and parcel-inside wires run to it.
-- **Fill level.** Cut two holes in a cardboard strip, so the ultrasonic's two round sensors push through and hold. The 10 cm cardboard wall is too low to hang it from, so glue the strip to the top of the left wall, sticking out over the parcels, pointing **down**. Its wires run to the Pi. Measure the distance from the sensor to the floor in cm, and set `BOX_DEPTH_CM` on the Pi (section 6).
+- **ESP32.** Lay its breadboard flat on the floor of the electronics corner, left half. If the breadboard is borrowed too, don't peel off its sticky back. The lid-light and parcel-inside wires run to it.
 - **Temperature.** Tape the KY-013 low on the cardboard wall, on the parcel side. The boards and power banks warm up the electronics corner.
 - **MPU6050.** Lay it flat on the floor of the electronics corner and put masking tape over both ends, so it can't slide and moves with the box.
 - **Power.** A USB power bank on the corner floor can power the ESP32. The Pi needs a strong supply. Use its own charger through a small hole if you can, because a weak power bank makes it restart. The servo gets its own 5 V supply (section 6).
@@ -311,15 +313,14 @@ Use light-coloured parcels. The KY-033 cannot see black.
 If a test leaves the parcel on the drop zone, lift it off before the next one.
 Then go through this list:
 
-1. **Right recipient:** put a parcel with the owner name on the drop zone, label facing up. Within about 10 seconds the dashboard shows the OCR text (OCR takes about 5 s per photo on a laptop CPU), the lock goes **UNLOCKED** and Events shows `unlocked`.
+1. **Right recipient:** put a parcel with the owner name on the drop zone, in front of the ultrasonic, label facing up. Within about 10 seconds the dashboard shows the OCR text (OCR takes about 5 s per photo on a laptop CPU), the lock goes **UNLOCKED** and Events shows `unlocked`.
 2. Open the lid, put the parcel in and close the lid. The box locks itself about 3 seconds after the lid closes, and Events shows `locked`. **Parcel inside** says **Yes**.
 3. **Unknown name:** do the same with another name on the label. The box stays locked, and the phone app shows the photo. Tap **Keep locked**, and Events shows `denied_by_owner`.
 4. **Owner approves:** try another unknown name and tap **Open box** in the app. The box unlocks, and it locks again about 3 seconds after the lid closes.
 5. **No lid opened:** unlock with a right label but don't open the lid. It relocks after 30 s.
-6. **Box full:** put enough in that fill reaches 85 % or more, then try a right label again. Events shows `denied_full`, and the Android app's Fill tile reads **Fill · box is full**.
-7. **Parcel inside:** after a delivery, **Parcel inside** says **Yes** on the web phone app, the Android app and the Grafana dashboard. Open the box with face unlock (step 9), take the parcel out and close the lid. All three now say **No**.
-8. **Theft:** tilt or lift the box. Theft alarm turns red, and Events shows `theft_alarm`.
-9. **Owner face unlock:** in the Android app tap **Open my box** and take a selfie. The box unlocks, and Events shows `owner_unlocked`. Someone else's selfie gives `face_denied`.
+6. **Parcel inside:** after a delivery, **Parcel inside** says **Yes** on the web phone app, the Android app and the Grafana dashboard. Open the box with face unlock (step 8), take the parcel out and close the lid. All three now say **No**.
+7. **Theft:** tilt or lift the box. Theft alarm turns red, and Events shows `theft_alarm`.
+8. **Owner face unlock:** in the Android app tap **Open my box** and take a selfie. The box unlocks, and Events shows `owner_unlocked`. Someone else's selfie gives `face_denied`.
 
 If a step fails, see **Troubleshooting** at the bottom.
 
@@ -327,7 +328,7 @@ If a step fails, see **Troubleshooting** at the bottom.
 
 1. Make **at least 40 labels**: 20 with the owner name (some English, some Thai, some printed, some hand-written) and 20 with other names.
    Include hard cases on purpose, such as a blurry label, one far away, one in dim light, one tilted, one crumpled or one half covered. Those become your "unsuccessful cases".
-2. Take the photos with the **real box camera**. Run the full system and put each label face up on the drop zone. Stick it on a small box so the KY-032 sees it, and lift it off after each photo.
+2. Take the photos with the **real box camera**. Run the full system and put each label face up on the drop zone. Stick it on a small box so the ultrasonic sees it, and lift it off after each photo.
    Every photo is saved on C's laptop in `vision/captures/`.
 3. Copy the photos into `eval/images/` and create `eval/images/labels.csv`:
 
@@ -351,9 +352,9 @@ If a step fails, see **Troubleshooting** at the bottom.
 
 | Slide | Screenshot |
 |---|---|
-| 1 (6 sensors) | Photo of each sensor + the SG90 |
+| 1 (5 sensors) | Photo of each sensor + the SG90 |
 | 2 (I2C) | Photo of the MPU6050 wiring + the `read_accel` function in `gateway/gateway.py` + the `i2cdetect -y 1` output |
-| 3 (Sensor Node) | Arduino Serial Monitor showing the temperature, lid, slot and parcel-inside readings |
+| 3 (Sensor Node) | Arduino Serial Monitor showing the temperature, lid and parcel-inside readings |
 | 4 (Gateway) | Terminal running `gateway.py --check` or `gateway.py` |
 | 5 (actuator) | Photo of the servo latch, locked and unlocked |
 | 6 (camera) | A capture from `vision/captures/` |
@@ -364,15 +365,15 @@ If a step fails, see **Troubleshooting** at the bottom.
 | 10 (MQTT) | **MQTT Explorer** app (mqtt-explorer.com) connected to `LAPTOP_IP:1883`, showing the `parcelbox/...` topics |
 | 11 (server) | `docker compose -f server/docker-compose.yml ps` output |
 | 12 (database) | InfluxDB Data Explorer (http://localhost:8086) with a query |
-| 13 (dashboard) | The Grafana dashboard with the fill gauge and **Parcel inside** in the live top row, and the Android app's status screen with the **Fill** meter |
+| 13 (dashboard) | The Grafana dashboard with **Parcel at slot** and **Parcel inside** in the live top row, and the Android app's status screen |
 
 ## 11. Record the video (~5 min, rubric 15)
 
 | Time | Show |
 |---|---|
 | 0:00–0:30 | Problem (stolen / lost parcels) and what the box does |
-| 0:30–1:30 | Hardware tour: each sensor, which board it's on (Sensor Node vs Gateway), the camera above the drop zone, the KY-032 low on the front wall, the ultrasonic over the parcels, the KY-033 on the floor, the I2C MPU6050, the servo lock on the Pi |
-| 1:30–2:45 | Live demo: steps 1, 2, 3, 4, 6, 7, 8 and 9 of section 8, with the dashboard and the phone visible |
+| 0:30–1:30 | Hardware tour: each sensor, which board it's on (Sensor Node vs Gateway), the camera above the drop zone, the ultrasonic outside the box at the drop zone, the KY-033 on the floor, the I2C MPU6050, the servo lock on the Pi |
+| 1:30–2:45 | Live demo: steps 1, 2, 3, 4, 6, 7 and 8 of section 8, with the dashboard and the phone visible |
 | 2:45–3:45 | System: MQTT Explorer topics → InfluxDB → Grafana live + history |
 | 3:45–4:30 | Vision: OCR text + Gemini caption, then the evaluation numbers and success/fail cases |
 | 4:30–5:00 | Strengths, limitations, wrap-up |
@@ -390,8 +391,7 @@ Copy the text from [`slides-content.md`](slides-content.md) into the course temp
 | ESP32 stuck at `wifi...` | Hotspot must be 2.4 GHz. Check the SSID and password in `config.h` |
 | ESP32 or gateway: `mqtt failed` | Wrong `LAPTOP_IP` (it can change, so check it again on C's laptop), C's laptop is on a different network, or a firewall blocks port 1883 |
 | Dashboard is empty | Is anything publishing? Run the `mosquitto_sub` command (section 3). Check `docker compose -f server/docker-compose.yml logs telegraf` |
-| Fill gauge stuck at 0 | HC-SR04 divider missing or swapped, or `BOX_DEPTH_CM` not set on the Pi. Stop the gateway and run `python gateway/hcsr04_check.py`. `no echo` means the Echo divider or a wire is wrong |
-| No photo when a parcel is put on the drop zone | Watch `slot` in the ESP32 Serial Monitor. The parcel must sit 5–10 cm in front of the KY-032, so turn its potentiometer. Lift the parcel off and put it back, because the photo fires only when something newly appears. If `slot` is backwards, set `SLOT_ACTIVE_LOW 0` in `config.h` and upload again |
+| No photo when a parcel is put on the drop zone | Lift the parcel off and put it back, because the photo fires only when something newly appears. If that fails, stop the gateway and run `python gateway/hcsr04_check.py` on the Pi. With the drop zone empty it must read more than `SLOT_FAR_CM` (30 cm), and with the parcel on it less than `SLOT_NEAR_CM` (20 cm). If not, move the ultrasonic or set the two values between your readings (section 6). `no echo` means the Echo divider or a wire is wrong |
 | **Parcel inside** never says Yes | The parcel must lie right on the KY-033, which sees about 1 cm, and must not be black. Check OUT is on GPIO7 and + is on 3V3, then turn the KY-033 potentiometer |
 | Serial Monitor is blank on an S3 board | Use the USB port labelled **COM** or **UART**, or set **Tools → USB CDC On Boot → Enabled** and upload again |
 | `lid: open` never clears | A lamp shines into the box, or `LID_ADC_DELTA` is too low — raise it in `config.h` |
