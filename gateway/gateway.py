@@ -311,6 +311,7 @@ def main():
         accel_alarm_g=float(env("ACCEL_ALARM_G", 0.35)),
         lid_closed_seconds=float(env("LID_CLOSED_SECONDS", 3)),
         capture_delay=float(env("CAPTURE_DELAY", 0)),
+        empty_seconds=float(env("EMPTY_SECONDS", 3)),
     )
     camera = env("CAMERA", "picamera2")
     try:
