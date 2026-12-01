@@ -1,6 +1,6 @@
 from logic import (
-    AwaitingVision, Capture, Command, Config, Event, Fill, Idle, Lid, Machine, Motion,
-    Slot, Tick, Unlocked, Vision, is_alarm, step, tilt_deg,
+    Approval, AwaitingApproval, AwaitingVision, Capture, Command, Config, Event, Fill, Idle, Lid, Machine, Motion,
+    Owner, Slot, Tick, Unlocked, Vision, is_alarm, step, tilt_deg,
 )
 
 CFG = Config(full_pct=85, relock_seconds=30, vision_timeout=20, lid_closed_seconds=3)
@@ -16,6 +16,11 @@ def feed(m, *timed_events):
 
 def awaiting(fill=0.0):
     m, _ = feed(Machine(), (0, Fill(fill)), (1, Slot(True)))
+    return m
+
+
+def asking(fill=0.0):
+    m, _ = feed(awaiting(fill), (2, Vision(False, "TO: SOMEONE")))
     return m
 
 
@@ -183,3 +188,60 @@ def test_alarm_when_box_is_lifted():
 
 def test_alarm_when_box_is_dropped():
     assert is_alarm((0.0, 0.0, 0.5), REST, CFG)
+
+
+def test_unknown_name_asks_the_owner():
+    m, actions = feed(awaiting(), (2, Vision(False, "TO: WICHAI J.")))
+    assert actions == [Approval(True), Event("approval_requested")]
+    assert m.state == AwaitingApproval(since=2)
+
+
+def test_blank_text_denies_without_asking():
+    for text in ("", "  \n"):
+        m, actions = feed(awaiting(), (2, Vision(False, text)))
+        assert actions == [Event("denied_no_match")]
+        assert isinstance(m.state, Idle)
+
+
+def test_owner_approves_then_lid_cycle_relocks():
+    m, actions = feed(asking(), (5, Owner(True)))
+    assert actions == [Approval(False, "approved"), Command("unlock"), Event("unlocked")]
+    _, actions = feed(m, (6, Lid(True)), (7, Lid(False)), (10, Tick()))
+    assert actions == [Command("lock"), Event("locked")]
+
+
+def test_owner_approves_when_full_is_denied():
+    m, actions = feed(asking(fill=90), (5, Owner(True)))
+    assert actions == [Approval(False, "full"), Event("denied_full")]
+    assert isinstance(m.state, Idle)
+
+
+def test_owner_denies():
+    m, actions = feed(asking(), (5, Owner(False)))
+    assert actions == [Approval(False, "denied"), Event("denied_by_owner")]
+    assert isinstance(m.state, Idle)
+
+
+def test_approval_times_out_at_exactly_the_timeout():
+    m, actions = feed(asking(), (61.9, Tick()))
+    assert actions == []
+    m, actions = feed(m, (62, Tick()))
+    assert actions == [Approval(False, "timeout"), Event("approval_timeout")]
+    assert isinstance(m.state, Idle)
+
+
+def test_owner_tap_while_idle_is_ignored():
+    m, actions = feed(Machine(), (1, Owner(True)))
+    assert actions == []
+    assert isinstance(m.state, Idle)
+
+
+def test_slot_rising_edge_while_asking_does_not_capture():
+    _, actions = feed(asking(), (3, Slot(False)), (4, Slot(True)))
+    assert actions == []
+
+
+def test_late_vision_while_asking_is_ignored():
+    m, actions = feed(asking(), (3, Vision(True)))
+    assert actions == []
+    assert isinstance(m.state, AwaitingApproval)
