@@ -10,7 +10,7 @@ import sys
 import time
 
 from logic import (
-    Approval, Capture, Command, Config, Event, Face, Lid, Machine, Motion, Owner, Slot, Tick, Vision,
+    Announce, Capture, Clear, Command, Config, Event, Face, Lid, Machine, Motion, Parcel, Slot, Tick, Vision,
     is_alarm, slot_present, step, tilt_deg,
 )
 
@@ -88,7 +88,7 @@ def open_camera(spec):
         sys.exit(f"Cannot open camera '{spec}'. Check `ls /dev/video*` or the stream URL.")
 
     def capture():
-        for _ in range(5):  # drop buffered frames, they are older than the slot trigger
+        for _ in range(5):  # drop buffered frames, they are older than the capture request
             cap.read()
         ok, frame = cap.read()
         if not ok:
@@ -169,8 +169,8 @@ def run_gateway(camera_spec, cfg):
     inbox = queue.Queue()
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
     client.on_connect = lambda c, u, f, rc, p: c.subscribe(
-        [("parcelbox/vision/result", 1), ("parcelbox/vision/face", 1), ("parcelbox/cmd/approve", 1),
-         ("parcelbox/node/lid", 0)]
+        [("parcelbox/vision/result", 1), ("parcelbox/vision/face", 1), ("parcelbox/node/lid", 0),
+         ("parcelbox/node/tracking", 0), ("parcelbox/node/inside", 0)]
     )
     client.on_message = lambda c, u, msg: inbox.put((msg.topic, msg.payload))
     try:
@@ -182,10 +182,9 @@ def run_gateway(camera_spec, cfg):
         )
     client.loop_start()
     servo.angle = lock_angle  # the box boots locked, like the node did
-    client.publish(
-        "parcelbox/gw/approval", json.dumps({"pending": 0, "result": "restart"}), qos=1, retain=True
-    )
-    client.publish("parcelbox/node/lock", json.dumps({"locked": 1}), retain=True)
+    client.publish("parcelbox/gw/approval", b"", qos=1, retain=True)  # deletes the retired retained request
+    client.publish("parcelbox/gw/parcel", json.dumps({"inside": 0}), qos=1, retain=True)
+    client.publish("parcelbox/node/lock", json.dumps({"locked": 1}), qos=1, retain=True)
     print(f"Gateway running, broker {host}. Ctrl+C to stop.", flush=True)
 
     def publish_json(topic, payload):
@@ -193,7 +192,7 @@ def run_gateway(camera_spec, cfg):
 
     last_sent = {}
     last_jpeg = b""
-    last_label = {}
+    photo_at = 0
 
     def publish_state(topic, key, payload, now):
         prev = last_sent.get(topic)
@@ -202,9 +201,10 @@ def run_gateway(camera_spec, cfg):
             last_sent[topic] = (key, now)
 
     def execute(actions):
-        nonlocal last_jpeg
+        nonlocal last_jpeg, photo_at
         for action in actions:
             if isinstance(action, Capture):
+                last_jpeg, photo_at = b"", int(time.time())
                 try:
                     jpeg = capture()
                 except Exception as e:
@@ -216,42 +216,33 @@ def run_gateway(camera_spec, cfg):
             elif isinstance(action, Command):
                 locked_now = action.name == "lock"
                 servo.angle = lock_angle if locked_now else unlock_angle
-                publish_json("parcelbox/node/lock", {"locked": int(locked_now)})
+                client.publish("parcelbox/node/lock", json.dumps({"locked": int(locked_now)}), qos=1, retain=True)
                 print(f"command: {action.name} (servo -> {servo.angle:.0f} degrees)", flush=True)
-            elif isinstance(action, Approval):
-                if action.pending:
-                    payload = {
-                        "pending": 1, "since": int(time.time()), "timeout_s": int(cfg.approval_timeout),
-                        "ocr_text": last_label.get("ocr_text", ""), "caption": last_label.get("caption", ""),
-                        "photo": base64.b64encode(last_jpeg).decode("ascii"),
-                    }
-                    print("approval requested", flush=True)
-                else:
-                    payload = {"pending": 0, "result": action.result}
-                    print(f"approval closed: {action.result}", flush=True)
-                client.publish("parcelbox/gw/approval", json.dumps(payload), qos=1, retain=True)
+            elif isinstance(action, Announce):
+                payload = {
+                    "inside": 1, "since": photo_at, "ocr_text": action.text, "caption": action.caption,
+                    "match": int(action.match), "photo": base64.b64encode(last_jpeg).decode("ascii"),
+                }
+                client.publish("parcelbox/gw/parcel", json.dumps(payload), qos=1, retain=True)
+                print(f"parcel alert: {action.text!r} match={int(action.match)}", flush=True)
+            elif isinstance(action, Clear):
+                client.publish("parcelbox/gw/parcel", json.dumps({"inside": 0}), qos=1, retain=True)
             elif isinstance(action, Event):
                 publish_json("parcelbox/gw/event", {"event": action.name})
                 print(f"EVENT {action.name}", flush=True)
 
     def parse(topic, payload):
-        if topic == "parcelbox/cmd/approve":
-            answer = payload.decode(errors="replace").strip()
-            if answer in ("approve", "deny"):
-                return Owner(answer == "approve")
-            print(f"ignored bad message on {topic}: {answer!r}", flush=True)
-            return None
         try:
             data = json.loads(payload)
             match topic:
                 case "parcelbox/vision/result":
-                    vision = Vision(bool(data["match"]), data.get("ocr_text", ""))
-                    last_label.update(ocr_text=vision.text, caption=data.get("caption", ""))
-                    return vision
+                    return Vision(bool(data["match"]), data.get("ocr_text", ""), data.get("caption", ""))
                 case "parcelbox/vision/face":
                     return Face(bool(data["match"]))
                 case "parcelbox/node/lid":
                     return Lid(bool(data["open"]))
+                case "parcelbox/node/tracking" | "parcelbox/node/inside":
+                    return Parcel(bool(data["present"]))
         except (ValueError, KeyError, TypeError) as e:
             print(f"ignored bad message on {topic}: {e}", flush=True)
 
@@ -319,7 +310,7 @@ def main():
         tilt_alarm_deg=float(env("TILT_ALARM_DEG", 15)),
         accel_alarm_g=float(env("ACCEL_ALARM_G", 0.35)),
         lid_closed_seconds=float(env("LID_CLOSED_SECONDS", 3)),
-        approval_timeout=float(env("APPROVAL_TIMEOUT", 60)),
+        capture_delay=float(env("CAPTURE_DELAY", 1.5)),
     )
     camera = env("CAMERA", "picamera2")
     try:

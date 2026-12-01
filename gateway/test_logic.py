@@ -1,9 +1,10 @@
 from logic import (
-    Approval, AwaitingApproval, AwaitingVision, Capture, Command, Config, Event, Face, Idle, Lid, Machine, Motion,
-    Owner, Slot, Tick, Unlocked, Vision, is_alarm, slot_present, step, tilt_deg,
+    Announce, Capture, Clear, Command, Config, Event, Face, Lid, Machine, Motion, Parcel, Slot, Tick, Vision,
+    is_alarm, slot_present, step, tilt_deg,
 )
 
-CFG = Config(relock_seconds=30, vision_timeout=20, lid_closed_seconds=3)
+CFG = Config(relock_seconds=30, vision_timeout=20, lid_closed_seconds=3, capture_delay=1.5)
+LOCK = [Command("lock"), Event("locked")]
 
 
 def feed(m, *timed_events):
@@ -14,133 +15,193 @@ def feed(m, *timed_events):
     return m, actions
 
 
-def awaiting():
-    m, _ = feed(Machine(), (1, Slot(True)))
+def lock_changes(actions):
+    return [a for a in actions if isinstance(a, Command) or a in (Event("locked"), Event("unlocked"))]
+
+
+def empty_box():
+    """Started, first reading empty, lid closed: unlocked and waiting for a courier."""
+    m, _ = feed(Machine(), (0, Lid(False)), (0, Parcel(False)))
     return m
 
 
-def asking():
-    m, _ = feed(awaiting(), (2, Vision(False, "TO: SOMEONE")))
+def delivered():
+    """Courier opened the lid at 10, put the parcel in at 11, closed the lid at 12."""
+    m, _ = feed(empty_box(), (10, Lid(True)), (11, Parcel(True)), (12, Lid(False)))
     return m
 
 
-def unlocked():
-    m, _ = feed(awaiting(), (2, Vision(True)))
+def locked_with_parcel():
+    m, actions = feed(delivered(), (12.5, Tick()), (13, Vision(True, "TO: OWNER")), (15, Tick()))
+    assert lock_changes(actions) == LOCK
     return m
 
 
-def test_slot_rising_edge_captures_and_waits_for_vision():
-    m, actions = feed(Machine(), (1, Slot(True)))
-    assert actions == [Capture()]
-    assert m.state == AwaitingVision(since=1)
-
-
-def test_held_slot_does_not_capture_again():
-    m, actions = feed(awaiting(), (3, Slot(True)), (4, Vision(False)), (5, Slot(True)), (6, Tick()))
-    assert actions == [Event("denied_no_match")]
-    assert isinstance(m.state, Idle)
-
-
-def test_slot_released_and_presented_again_captures_again():
-    _, actions = feed(awaiting(), (3, Vision(False)), (4, Slot(False)), (5, Slot(True)))
-    assert actions == [Event("denied_no_match"), Capture()]
-
-
-def test_match_unlocks():
-    m, actions = feed(awaiting(), (2, Vision(True)))
+def test_start_then_first_reading_empty_unlocks():
+    _, actions = feed(Machine(), (0, Lid(False)), (1, Tick()), (2, Parcel(False)))
     assert actions == [Command("unlock"), Event("unlocked")]
-    assert m.state == Unlocked(since=2, lid_opened=False)
 
 
-def test_no_match_denies_and_stays_locked():
-    m, actions = feed(awaiting(), (2, Vision(False)))
-    assert actions == [Event("denied_no_match")]
-    assert isinstance(m.state, Idle)
-
-
-def test_lid_open_then_closed_for_the_hold_locks_on_next_tick():
-    m, actions = feed(unlocked(), (3, Lid(True)), (4, Lid(False)), (6.9, Tick()))
+def test_start_then_first_reading_parcel_inside_lid_closed_stays_locked():
+    m, actions = feed(Machine(), (0, Lid(False)), (0, Parcel(True)), (10, Tick()), (100, Tick()))
     assert actions == []
-    m, actions = feed(m, (7, Tick()))
-    assert actions == [Command("lock"), Event("locked")]
-    assert isinstance(m.state, Idle)
+    _, actions = feed(m, (101, Face(True)))
+    assert actions == [Command("unlock"), Event("owner_unlocked")]
 
 
-def test_lid_closed_briefly_then_reopened_does_not_lock():
-    m, actions = feed(unlocked(), (3, Lid(True)), (4, Lid(False)), (5, Lid(True)), (8, Tick()))
+def test_parcel_in_and_lid_closed_3s_locks():
+    m, actions = feed(delivered(), (14.9, Tick()))
+    assert lock_changes(actions) == []
+    _, actions = feed(m, (15, Tick()))
+    assert actions == LOCK
+
+
+def test_lid_closed_on_an_empty_box_does_not_lock():
+    _, actions = feed(empty_box(), (10, Lid(True)), (11, Lid(False)), (100, Tick()))
     assert actions == []
-    assert not isinstance(m.state, Idle)
 
 
-def test_repeated_closed_readings_do_not_push_the_lock_later():
+def test_short_lid_close_under_3s_does_not_lock():
+    m, actions = feed(delivered(), (14, Lid(True)), (16, Tick()))
+    assert lock_changes(actions) == []
+    _, actions = feed(m, (17, Lid(False)), (18, Lid(False)), (19.9, Tick()), (20, Tick()))
+    assert lock_changes(actions) == LOCK
+
+
+def test_face_match_unlocks_only_from_locked():
+    _, actions = feed(locked_with_parcel(), (20, Face(True)))
+    assert actions == [Command("unlock"), Event("owner_unlocked")]
+    _, actions = feed(empty_box(), (20, Face(True)), (21, Face(False)))
+    assert actions == []
+    _, actions = feed(locked_with_parcel(), (20, Face(True)), (21, Face(True)), (22, Face(False)))
+    assert actions == [Command("unlock"), Event("owner_unlocked")]
+
+
+def test_face_not_matching_keeps_the_box_locked():
+    m, actions = feed(locked_with_parcel(), (20, Face(False)), (100, Tick()))
+    assert actions == [Event("face_denied")]
+    _, actions = feed(m, (101, Face(True)))
+    assert actions == [Command("unlock"), Event("owner_unlocked")]
+
+
+def test_relock_after_30s_when_the_lid_never_opens():
+    m, _ = feed(locked_with_parcel(), (20, Face(True)))
+    m, actions = feed(m, (49.9, Tick()))
+    assert actions == []
+    _, actions = feed(m, (50, Tick()))
+    assert actions == LOCK
+
+
+def test_owner_takes_the_parcel_out_and_closes_stays_unlocked_and_emits_emptied():
+    m, _ = feed(locked_with_parcel(), (20, Face(True)))
+    m, actions = feed(m, (21, Lid(True)), (22, Parcel(False)))
+    assert actions == [Clear(), Event("emptied")]
+    _, actions = feed(m, (23, Lid(False)), (100, Tick()))
+    assert actions == []
+
+
+def test_owner_opens_and_closes_with_the_parcel_still_inside_locks_again():
+    m, _ = feed(locked_with_parcel(), (20, Face(True)))
+    m, actions = feed(m, (21, Lid(True)), (22, Lid(False)), (24.9, Tick()))
+    assert actions == []
+    _, actions = feed(m, (25, Tick()))
+    assert actions == LOCK
+
+
+def test_parcel_reading_that_drops_while_locked_is_ignored():
+    m, actions = feed(locked_with_parcel(), (20, Parcel(False)), (22, Parcel(True)), (60, Tick()))
+    assert actions == []
+    _, actions = feed(m, (61, Face(True)))
+    assert actions == [Command("unlock"), Event("owner_unlocked")]
+
+
+def test_photo_once_per_arrival_capture_delay_after_the_reading_rises():
+    m, actions = feed(empty_box(), (10, Lid(True)), (11, Parcel(True)), (12.4, Tick()))
+    assert actions == []
+    m, actions = feed(m, (12.5, Tick()), (13, Parcel(True)), (14, Tick()), (15, Parcel(True)), (16, Tick()))
+    assert actions == [Capture()]
+    _, actions = feed(m, (17, Parcel(False)), (18, Parcel(True)), (19.4, Tick()), (19.5, Tick()))
+    assert actions.count(Capture()) == 1
+
+
+def test_no_photo_if_the_parcel_left_before_the_capture_delay():
+    _, actions = feed(empty_box(), (10, Lid(True)), (11, Parcel(True)), (12, Parcel(False)), (13, Tick()), (40, Tick()))
+    assert Capture() not in actions
+
+
+def test_first_reading_at_start_is_not_an_arrival():
+    _, actions = feed(Machine(), (0, Lid(False)), (0, Parcel(True)), (2, Parcel(True)), (60, Tick()))
+    assert Capture() not in actions
+
+
+def test_alert_carries_the_vision_result():
+    m, actions = feed(delivered(), (12.5, Tick()), (13, Vision(True, "TO: OWNER", "a brown box")))
+    assert actions == [Capture(), Announce(True, "TO: OWNER", "a brown box"), Event("parcel_arrived")]
+    _, actions = feed(m, (14, Vision(False, "TO: SOMEONE")))
+    assert actions == []
+
+
+def test_vision_timeout_still_alerts_with_empty_text():
+    m, _ = feed(delivered(), (12.5, Tick()))
+    m, actions = feed(m, (32.4, Tick()))
+    assert Event("vision_timeout") not in actions
+    m, actions = feed(m, (32.5, Tick()))
+    assert actions == [Event("vision_timeout"), Announce(False, "", ""), Event("parcel_arrived")]
+    _, actions = feed(m, (33, Vision(True, "TO: OWNER")), (60, Tick()))
+    assert actions == []
+
+
+def test_box_can_lock_before_ocr_answers():
+    m, actions = feed(delivered(), (12.5, Tick()), (15, Tick()))
+    assert actions == [Capture(), *LOCK]
+    _, actions = feed(m, (16, Vision(False, "TO: SOMEONE", "")))
+    assert actions == [Announce(False, "TO: SOMEONE", ""), Event("parcel_arrived")]
+
+
+def test_parcel_announced_while_the_lid_is_still_open():
+    _, actions = feed(empty_box(), (10, Lid(True)), (11, Parcel(True)), (12.5, Tick()), (13, Vision(True, "TO: OWNER")))
+    assert actions == [Capture(), Announce(True, "TO: OWNER", ""), Event("parcel_arrived")]
+
+
+def test_alert_clears_when_the_parcel_is_taken_out():
+    m, _ = feed(locked_with_parcel(), (20, Face(True)), (21, Lid(True)))
+    _, actions = feed(m, (22, Parcel(False)))
+    assert actions == [Clear(), Event("emptied")]
+
+
+def test_vision_with_no_photo_pending_is_ignored():
+    _, actions = feed(empty_box(), (1, Vision(True, "TO: OWNER")))
+    assert actions == []
+    _, actions = feed(delivered(), (12, Vision(True, "TO: OWNER")))
+    assert actions == []
+
+
+def test_ultrasonic_never_causes_a_photo_or_a_lock_change():
+    _, actions = feed(Machine(), (0, Slot(True)), (1, Slot(False)), (2, Slot(True)), (3, Tick()), (10, Tick()))
+    assert actions == []
+    _, actions = feed(empty_box(), (5, Slot(True)), (10, Tick()), (11, Slot(False)), (20, Tick()))
+    assert actions == []
+    script = [(10, Lid(True)), (11, Parcel(True)), (12.5, Tick()), (13, Lid(False)), (16, Tick()), (17, Tick())]
+    with_slot = [(10, Slot(True)), (10, Lid(True)), (11, Parcel(True)), (11.5, Slot(False)), (12, Slot(True)),
+                 (12.5, Tick()), (13, Lid(False)), (14, Slot(False)), (15, Slot(True)), (16, Tick()), (17, Tick())]
+    _, plain = feed(empty_box(), *script)
+    _, slotted = feed(empty_box(), *with_slot)
+    assert plain == [Capture(), *LOCK]
+    assert slotted == plain
+
+
+def test_theft_alarm_fires_once_per_rising_edge():
     _, actions = feed(
-        unlocked(), (3, Lid(True)), (4, Lid(False)), (5, Lid(False)), (6, Lid(False)), (7, Tick())
+        Machine(), (1, Motion(False)), (2, Motion(True)), (3, Motion(True)), (4, Motion(False)), (5, Motion(True))
     )
-    assert actions == [Command("lock"), Event("locked")]
-
-
-def test_unlocked_box_stays_unlocked_while_lid_is_open_past_relock_time():
-    m, actions = feed(unlocked(), (3, Lid(True)), (100, Tick()))
-    assert actions == []
-    assert m.state == Unlocked(since=2, lid_opened=True)
-
-
-def test_lid_closed_reading_before_opening_does_not_lock():
-    _, actions = feed(unlocked(), (3, Lid(False)))
-    assert actions == []
-
-
-def test_no_lid_open_within_relock_seconds_locks():
-    m, actions = feed(unlocked(), (32, Tick()), (33, Tick()))
-    assert actions == [Command("lock"), Event("locked")]
-    assert isinstance(m.state, Idle)
-
-
-def test_relock_waits_for_the_full_timeout():
-    _, actions = feed(unlocked(), (31.9, Tick()))
-    assert actions == []
-
-
-def test_vision_timeout_returns_to_idle():
-    m, actions = feed(awaiting(), (10, Tick()), (21, Tick()))
-    assert actions == [Event("vision_timeout")]
-    assert isinstance(m.state, Idle)
-
-
-def test_late_vision_after_timeout_is_ignored():
-    m, actions = feed(awaiting(), (21, Tick()), (22, Vision(True)))
-    assert actions == [Event("vision_timeout")]
-    assert isinstance(m.state, Idle)
-
-
-def test_stale_vision_in_idle_is_ignored():
-    m, actions = feed(Machine(), (1, Vision(True)))
-    assert actions == []
-    assert isinstance(m.state, Idle)
-
-
-def test_stale_vision_while_unlocked_is_ignored():
-    m, actions = feed(unlocked(), (3, Vision(False)))
-    assert actions == []
-    assert m.state == Unlocked(since=2, lid_opened=False)
-
-
-def test_motion_rising_edge_gives_exactly_one_theft_alarm():
-    _, actions = feed(
-        Machine(), (1, Motion(False)), (2, Motion(True)), (3, Motion(True)), (4, Motion(True))
-    )
-    assert actions == [Event("theft_alarm")]
-
-
-def test_motion_alarm_fires_again_after_clearing():
-    _, actions = feed(Machine(), (1, Motion(True)), (2, Motion(False)), (3, Motion(True)))
     assert actions == [Event("theft_alarm"), Event("theft_alarm")]
 
 
-def test_theft_alarm_does_not_change_unlock_state():
-    m, actions = feed(unlocked(), (3, Motion(True)))
+def test_theft_alarm_does_not_change_the_lock():
+    m, actions = feed(empty_box(), (3, Motion(True)), (100, Tick()))
     assert actions == [Event("theft_alarm")]
-    assert m.state == Unlocked(since=2, lid_opened=False)
+    m, actions = feed(locked_with_parcel(), (20, Motion(True)), (100, Tick()))
+    assert actions == [Event("theft_alarm")]
 
 
 def test_tilt_deg_known_vectors():
@@ -174,98 +235,7 @@ def test_alarm_when_box_is_dropped():
     assert is_alarm((0.0, 0.0, 0.5), REST, CFG)
 
 
-def test_unknown_name_asks_the_owner():
-    m, actions = feed(awaiting(), (2, Vision(False, "TO: WICHAI J.")))
-    assert actions == [Approval(True), Event("approval_requested")]
-    assert m.state == AwaitingApproval(since=2)
-
-
-def test_blank_text_denies_without_asking():
-    for text in ("", "  \n"):
-        m, actions = feed(awaiting(), (2, Vision(False, text)))
-        assert actions == [Event("denied_no_match")]
-        assert isinstance(m.state, Idle)
-
-
-def test_owner_approves_then_lid_cycle_relocks():
-    m, actions = feed(asking(), (5, Owner(True)))
-    assert actions == [Approval(False, "approved"), Command("unlock"), Event("unlocked")]
-    _, actions = feed(m, (6, Lid(True)), (7, Lid(False)), (10, Tick()))
-    assert actions == [Command("lock"), Event("locked")]
-
-
-def test_owner_denies():
-    m, actions = feed(asking(), (5, Owner(False)))
-    assert actions == [Approval(False, "denied"), Event("denied_by_owner")]
-    assert isinstance(m.state, Idle)
-
-
-def test_approval_times_out_at_exactly_the_timeout():
-    m, actions = feed(asking(), (61.9, Tick()))
-    assert actions == []
-    m, actions = feed(m, (62, Tick()))
-    assert actions == [Approval(False, "timeout"), Event("approval_timeout")]
-    assert isinstance(m.state, Idle)
-
-
-def test_owner_tap_while_idle_is_ignored():
-    m, actions = feed(Machine(), (1, Owner(True)))
-    assert actions == []
-    assert isinstance(m.state, Idle)
-
-
-def test_slot_rising_edge_while_asking_does_not_capture():
-    _, actions = feed(asking(), (3, Slot(False)), (4, Slot(True)))
-    assert actions == []
-
-
-def test_late_vision_while_asking_is_ignored():
-    m, actions = feed(asking(), (3, Vision(True)))
-    assert actions == []
-    assert isinstance(m.state, AwaitingApproval)
-
-
-def test_owner_face_in_idle_unlocks():
-    m, actions = feed(Machine(), (1, Face(True)))
-    assert actions == [Command("unlock"), Event("owner_unlocked")]
-    assert m.state == Unlocked(since=1, lid_opened=False)
-
-
-def test_owner_unlock_relocks_after_lid_opened_and_held_closed():
-    m, _ = feed(Machine(), (1, Face(True)))
-    m, actions = feed(m, (2, Lid(True)), (5, Lid(False)), (7.9, Tick()))
-    assert actions == []
-    _, actions = feed(m, (8, Tick()))
-    assert actions == [Command("lock"), Event("locked")]
-
-
-def test_owner_unlock_relocks_if_lid_never_opened():
-    m, _ = feed(Machine(), (1, Face(True)))
-    _, actions = feed(m, (31, Tick()))
-    assert actions == [Command("lock"), Event("locked")]
-
-
-def test_other_face_in_idle_is_denied_and_stays_locked():
-    m, actions = feed(Machine(), (1, Face(False)))
-    assert actions == [Event("face_denied")]
-    assert isinstance(m.state, Idle)
-
-
-def test_face_result_during_delivery_is_ignored():
-    for state in (awaiting(), asking()):
-        for matched in (True, False):
-            m, actions = feed(state, (3, Face(matched)))
-            assert actions == []
-            assert m.state == state.state
-
-
-def test_face_result_while_unlocked_is_ignored():
-    m, actions = feed(unlocked(), (3, Face(True)), (4, Face(False)))
-    assert actions == []
-    assert m.state == Unlocked(since=2, lid_opened=False)
-
-
-def test_parcel_held_close_is_present():
+def test_someone_close_is_present():
     assert slot_present(12, False, CFG)
     assert slot_present(20, False, CFG)
 
@@ -275,7 +245,7 @@ def test_nothing_in_front_is_absent():
     assert not slot_present(30, True, CFG)
 
 
-def test_parcel_hovering_between_the_thresholds_keeps_the_last_answer():
+def test_hovering_between_the_thresholds_keeps_the_last_answer():
     for cm in (20.1, 25, 29.9):
         assert slot_present(cm, True, CFG)
         assert not slot_present(cm, False, CFG)

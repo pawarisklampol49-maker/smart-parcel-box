@@ -12,12 +12,41 @@ class Config:
     tilt_alarm_deg: float = 15
     accel_alarm_g: float = 0.35
     lid_closed_seconds: float = 3
-    approval_timeout: float = 60
+    capture_delay: float = 1.5
 
 
 @dataclass(frozen=True)
-class Idle:
+class Starting:
+    """Locked until the first parcel reading says whether the box is empty."""
+
+
+@dataclass(frozen=True)
+class Locked:
     pass
+
+
+@dataclass(frozen=True)
+class OwnerWindow:
+    """Unlocked by the owner's face; the lid has not opened yet."""
+    since: float
+
+
+@dataclass(frozen=True)
+class Unlocked:
+    pass
+
+
+LockState = Starting | Locked | OwnerWindow | Unlocked
+
+
+@dataclass(frozen=True)
+class Quiet:
+    pass
+
+
+@dataclass(frozen=True)
+class Settling:
+    since: float
 
 
 @dataclass(frozen=True)
@@ -25,36 +54,32 @@ class AwaitingVision:
     since: float
 
 
-@dataclass(frozen=True)
-class Unlocked:
-    since: float
-    lid_opened: bool
-    closed_since: float | None = None
-
-
-@dataclass(frozen=True)
-class AwaitingApproval:
-    since: float
-
-
-State = Idle | AwaitingVision | AwaitingApproval | Unlocked
+AlertState = Quiet | Settling | AwaitingVision
 
 
 @dataclass(frozen=True)
 class Machine:
-    state: State = Idle()
+    lock: LockState = Starting()
+    alert: AlertState = Quiet()  # runs beside the lock: a parcel is announced whether or not the box has locked
+    parcel: bool = False
+    lid_closed_since: float | None = None  # None while open or not reported yet
     slot_present: bool = False
     alarm: bool = False
 
 
 @dataclass(frozen=True)
-class Slot:
-    present: bool
+class Parcel:
+    inside: bool
 
 
 @dataclass(frozen=True)
 class Lid:
     open: bool
+
+
+@dataclass(frozen=True)
+class Slot:
+    present: bool
 
 
 @dataclass(frozen=True)
@@ -66,6 +91,7 @@ class Motion:
 class Vision:
     match: bool
     text: str = ""
+    caption: str = ""
 
 
 @dataclass(frozen=True)
@@ -74,16 +100,11 @@ class Face:
 
 
 @dataclass(frozen=True)
-class Owner:
-    approve: bool
-
-
-@dataclass(frozen=True)
 class Tick:
     pass
 
 
-Input = Slot | Lid | Motion | Vision | Face | Owner | Tick
+Input = Parcel | Lid | Slot | Motion | Vision | Face | Tick
 
 
 @dataclass(frozen=True)
@@ -97,74 +118,67 @@ class Command:
 
 
 @dataclass(frozen=True)
-class Event:
-    name: Literal[
-        "unlocked", "locked", "denied_no_match", "theft_alarm", "vision_timeout",
-        "approval_requested", "denied_by_owner", "approval_timeout", "owner_unlocked", "face_denied",
-    ]
+class Announce:
+    match: bool
+    text: str
+    caption: str
 
 
 @dataclass(frozen=True)
-class Approval:
-    pending: bool
-    result: Literal["", "approved", "denied", "timeout"] = ""
+class Clear:
+    pass
 
 
-Action = Capture | Command | Event | Approval
+@dataclass(frozen=True)
+class Event:
+    name: Literal[
+        "parcel_arrived", "vision_timeout", "locked", "owner_unlocked", "face_denied", "unlocked", "emptied",
+        "theft_alarm",
+    ]
+
+
+Action = Capture | Command | Announce | Clear | Event
 
 
 def step(m: Machine, event: Input, now: float, cfg: Config) -> tuple[Machine, list[Action]]:
-    state = m.state
     match event:
         case Motion(alarm):
             rising = alarm and not m.alarm
             return replace(m, alarm=alarm), [Event("theft_alarm")] if rising else []
         case Slot(present):
-            rising = present and not m.slot_present
-            if rising and isinstance(state, Idle):
-                return replace(m, slot_present=present, state=AwaitingVision(now)), [Capture()]
             return replace(m, slot_present=present), []
-        case Vision(match=matched, text=text) if isinstance(state, AwaitingVision):
-            if not matched:
-                if text.strip():
-                    return (
-                        replace(m, state=AwaitingApproval(now)),
-                        [Approval(True), Event("approval_requested")],
-                    )
-                return replace(m, state=Idle()), [Event("denied_no_match")]
-            return (
-                replace(m, state=Unlocked(now, lid_opened=False)),
-                [Command("unlock"), Event("unlocked")],
-            )
-        case Face(match=matched) if isinstance(state, Idle):
+        case Lid(open=True):
+            lock = Unlocked() if isinstance(m.lock, OwnerWindow) else m.lock
+            return replace(m, lid_closed_since=None, lock=lock), []
+        case Lid(open=False) if m.lid_closed_since is None:
+            return replace(m, lid_closed_since=now), []
+        case Face(match=matched) if isinstance(m.lock, Locked):
             if not matched:
                 return m, [Event("face_denied")]
-            return (
-                replace(m, state=Unlocked(now, lid_opened=False)),
-                [Command("unlock"), Event("owner_unlocked")],
-            )
-        case Owner(approve=approved) if isinstance(state, AwaitingApproval):
-            if not approved:
-                return replace(m, state=Idle()), [Approval(False, "denied"), Event("denied_by_owner")]
-            return (
-                replace(m, state=Unlocked(now, lid_opened=False)),
-                [Approval(False, "approved"), Command("unlock"), Event("unlocked")],
-            )
-        case Lid(open=lid_open) if isinstance(state, Unlocked):
-            if lid_open:
-                return replace(m, state=replace(state, lid_opened=True, closed_since=None)), []
-            if state.lid_opened and state.closed_since is None:
-                return replace(m, state=replace(state, closed_since=now)), []
+            return replace(m, lock=OwnerWindow(now)), [Command("unlock"), Event("owner_unlocked")]
+        case Parcel(inside) if isinstance(m.lock, Starting):
+            if inside:
+                return replace(m, lock=Locked(), parcel=True), []
+            return replace(m, lock=Unlocked()), [Command("unlock"), Event("unlocked")]
+        case Parcel(inside) if not isinstance(m.lock, Locked) and inside != m.parcel:
+            if inside:
+                return replace(m, parcel=True, alert=Settling(now)), []
+            return replace(m, parcel=False, alert=Quiet(), lock=Unlocked()), [Clear(), Event("emptied")]
+        case Vision(match=matched, text=text, caption=caption) if isinstance(m.alert, AwaitingVision):
+            return replace(m, alert=Quiet()), [Announce(matched, text, caption), Event("parcel_arrived")]
         case Tick():
-            if isinstance(state, AwaitingVision) and now - state.since >= cfg.vision_timeout:
-                return replace(m, state=Idle()), [Event("vision_timeout")]
-            if isinstance(state, AwaitingApproval) and now - state.since >= cfg.approval_timeout:
-                return replace(m, state=Idle()), [Approval(False, "timeout"), Event("approval_timeout")]
-            if isinstance(state, Unlocked):
-                held = state.closed_since is not None and now - state.closed_since >= cfg.lid_closed_seconds
-                relock = not state.lid_opened and now - state.since >= cfg.relock_seconds
-                if held or relock:
-                    return replace(m, state=Idle()), [Command("lock"), Event("locked")]
+            alert, lock, actions = m.alert, m.lock, []
+            if isinstance(alert, Settling) and now - alert.since >= cfg.capture_delay:
+                alert, actions = AwaitingVision(now), [Capture()]
+            elif isinstance(alert, AwaitingVision) and now - alert.since >= cfg.vision_timeout:
+                alert = Quiet()
+                actions = [Event("vision_timeout"), Announce(False, "", ""), Event("parcel_arrived")]
+            held = m.lid_closed_since is not None and now - m.lid_closed_since >= cfg.lid_closed_seconds
+            if (isinstance(lock, Unlocked) and m.parcel and held) or (
+                isinstance(lock, OwnerWindow) and now - lock.since >= cfg.relock_seconds
+            ):
+                lock, actions = Locked(), actions + [Command("lock"), Event("locked")]
+            return replace(m, alert=alert, lock=lock), actions
     return m, []
 
 
