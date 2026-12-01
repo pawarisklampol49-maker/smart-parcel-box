@@ -29,7 +29,7 @@ Both boards connect to C's laptop over the hotspot, so `LAPTOP_IP` is always the
 
 ## 1. Parts checklist
 
-You have: ESP32, Raspberry Pi, camera, servo motor, Ultrasonic (HC-SR04), MPU6050, KY-013, KY-025, KY-032, breadboard.
+You have: ESP32, Raspberry Pi, camera, servo motor, Ultrasonic (HC-SR04), MPU6050, KY-013, light sensor, KY-032, breadboard.
 
 The servo is the lock. It is the only part that counts as an actuator. A buzzer or an LED does **not** count.
 If your servo is bigger than an SG90 (for example an MG996R), power it from a separate 5 V supply (section 5).
@@ -162,7 +162,7 @@ If the ESP32 resets every time the servo moves, power the servo from a separate 
 
   If locked and unlocked come out backwards for your latch, swap `LOCK_ANGLE` and `UNLOCK_ANGLE` in `config.h`.
 
-## 6. Raspberry Pi Gateway (lid, slot, MPU6050, camera, lock logic)
+## 6. Raspberry Pi Gateway (slot, MPU6050, camera, lock logic)
 
 Use Raspberry Pi OS (Bookworm) and connect the Pi to the hotspot.
 
@@ -184,10 +184,7 @@ The table uses physical pin numbers. Pin 1 is the corner pin next to the SD card
 | MPU6050 | GND | pin 6 (GND) |
 | MPU6050 | SDA | pin 3 (GPIO2) |
 | MPU6050 | SCL | pin 5 (GPIO3) |
-| KY-025 reed (lid) | + | pin 17 (3.3 V) |
-| KY-025 | G | pin 9 (GND) |
-| KY-025 | D0 | pin 11 (GPIO17) |
-| KY-032 IR (slot) | + | 3.3 V (pin 1 or 17, share with a breadboard rail) |
+| KY-032 IR (slot) | + | pin 17 (3.3 V) |
 | KY-032 | GND | pin 14 (GND) |
 | KY-032 | OUT | pin 13 (GPIO27). Leave the **EN jumper** on the module |
 | Camera | ribbon to the CSI port (Pi camera), or USB | |
@@ -218,7 +215,6 @@ python gateway/gateway.py --check
 
 `--check` saves one photo as `check.jpg` (open it and check the label would be readable), then prints the sensors every half second:
 
-- **Lid.** With the magnet against KY-025 it should say `lid=closed`. If it's backwards, run `export LID_INVERT=1`. You can turn KY-025's small potentiometer to adjust its sensitivity.
 - **Slot.** Put a hand in front of KY-032 and it should say `slot=1`. Turn its potentiometer to set the range (about 5–10 cm). If it's backwards, run `export SLOT_INVERT=1`.
 - **Motion.** Tilt the board and `tilt` should rise above 15°.
 

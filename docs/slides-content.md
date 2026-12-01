@@ -28,8 +28,8 @@ Use the diagram [`architecture.png`](architecture.png).
 
 Explanation:
 
-- The **Sensor Node** (ESP32) is inside the box. It reads the temperature (KY-013) and the fill level (ultrasonic), and it drives the servo lock.
-- The **Gateway** (Raspberry Pi) reads the lid switch (KY-025), the slot sensor (KY-032), the tilt sensor (MPU6050 over I2C), and the camera. It also runs the lock state machine.
+- The **Sensor Node** (ESP32) is inside the box. It reads the temperature (KY-013), the fill level (ultrasonic) and the lid (light sensor), and it drives the servo lock.
+- The **Gateway** (Raspberry Pi) reads the slot sensor (KY-032), the tilt sensor (MPU6050 over I2C), and the camera. It also runs the lock state machine.
 - Both boards talk only through the **MQTT broker** (Mosquitto) on the server laptop.
 - On the server, **Telegraf** copies the readings into **InfluxDB**, and **Grafana** shows them.
 - The **vision service** reads each photo with EasyOCR and asks Gemini for a caption.
@@ -47,7 +47,7 @@ Discussion:
 |---|---|---|
 | Parcel at the slot | KY-032 IR | Camera takes a photo |
 | Label text | Camera + EasyOCR | Servo unlocks if the label names the owner |
-| Lid closed again | KY-025 reed + magnet | Servo locks |
+| Lid closed again | Light sensor, dark for 3 s | Servo locks |
 | Box tilted or lifted | MPU6050 (I2C) | `theft_alarm` event on the dashboard |
 | Free space | Ultrasonic | Fill gauge. The box refuses parcels above 85 % |
 | Temperature | KY-013 | Temperature chart |
@@ -69,6 +69,7 @@ Limitations:
 - OCR needs good light and a readable label. Accuracy on our test set was `<accuracy>` (section 9.1).
 - One photo takes about 5 s to read on a laptop CPU.
 - KY-032 sees any object, not only a parcel. MPU6050 cannot tell a theft from a bump.
+- The light sensor can mistake a shadow over the open lid for a closed lid, so the gateway waits 3 s of darkness before it locks. In a dark room, an open lid looks closed.
 - MQTT has no password or encryption. This setup is for a demo on a private network only.
 - The server laptop must stay on.
 
@@ -92,7 +93,7 @@ The product columns come from general product descriptions. Check each product's
 | HC-SR04 ultrasonic | Distance to the parcels, which gives the fill level | Sensor Node |
 | KY-013 | Temperature inside the box (analog NTC) | Sensor Node |
 | MPU6050 | Acceleration. Gives tilt and lift (I2C) | Gateway |
-| KY-025 | Magnet near or not. Gives lid open or closed | Gateway |
+| Light sensor | Light inside the box. Dark means the lid is closed | Sensor Node |
 | KY-032 | Object in front of the slot (infrared) | Gateway |
 | Camera | Photo of the parcel label | Gateway |
 
@@ -104,13 +105,13 @@ Code snapshot: the `read_accel` function in `gateway/gateway.py`.
 
 ## 3. Sensor Node platform
 
-The ESP32 reads two sensors (KY-013 and the ultrasonic) every 2 s and publishes them to `parcelbox/node/env` and `parcelbox/node/fill`.
+The ESP32 reads three sensors (KY-013, the ultrasonic and the light sensor) every 2 s and publishes them to `parcelbox/node/env`, `parcelbox/node/fill` and `parcelbox/node/lid`.
 It also owns the servo and reports the lock state on `parcelbox/node/lock`.
 
 ## 4. Gateway platform
 
-The Raspberry Pi reads three sensors (MPU6050, KY-025 and KY-032) and the camera.
-It publishes them to `parcelbox/gw/motion`, `parcelbox/gw/lid`, `parcelbox/gw/slot` and `parcelbox/gw/snapshot`. It decides when the box unlocks and locks.
+The Raspberry Pi reads two sensors (MPU6050 and KY-032) and the camera.
+It publishes them to `parcelbox/gw/motion`, `parcelbox/gw/slot` and `parcelbox/gw/snapshot`. It decides when the box unlocks and locks, using the lid reading from the ESP32.
 
 ## 5. Actuator
 
@@ -166,9 +167,9 @@ For each failure, say why it failed, for example blur, glare, a small font, or a
 |---|---|---|
 | `parcelbox/node/env` | ESP32, KY-013 | Temperature inside the box |
 | `parcelbox/node/fill` | ESP32, ultrasonic | Distance and fill level |
+| `parcelbox/node/lid` | ESP32, light sensor | Lid open or closed |
 | `parcelbox/node/lock` | ESP32, servo | Actual lock state |
 | `parcelbox/cmd/lock` | Gateway | Command to the servo: `lock` or `unlock` |
-| `parcelbox/gw/lid` | Pi, KY-025 | Lid open or closed |
 | `parcelbox/gw/slot` | Pi, KY-032 | Object at the slot |
 | `parcelbox/gw/motion` | Pi, MPU6050 | Acceleration, tilt, theft alarm |
 | `parcelbox/gw/snapshot` | Pi, camera | JPEG photo for the vision service |
