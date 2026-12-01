@@ -7,6 +7,7 @@ import paho.mqtt.client as mqtt
 
 STEP_SECONDS = 2
 STEPS_PER_DELIVERY = 30
+DELIVERIES_PER_EMPTYING = 3
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--host", default="localhost")
@@ -41,7 +42,8 @@ while not args.seconds or time.time() - start < args.seconds:
     if phase == 9 and ok:
         pub("parcelbox/gw/event", {"event": "locked"})
         inside = 1
-    if phase == 12 and step // STEPS_PER_DELIVERY % 3 == 2:
-        inside = 0  # the owner empties the box every third cycle
+    delivery = step // STEPS_PER_DELIVERY
+    if phase == 12 and (delivery + 1) % DELIVERIES_PER_EMPTYING == 0:
+        inside = 0
     step += 1
     time.sleep(STEP_SECONDS)
