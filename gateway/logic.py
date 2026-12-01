@@ -5,7 +5,8 @@ from typing import Literal
 
 @dataclass(frozen=True)
 class Config:
-    full_pct: float = 85
+    slot_near_cm: float = 20
+    slot_far_cm: float = 30
     relock_seconds: float = 30
     vision_timeout: float = 20
     tilt_alarm_deg: float = 15
@@ -42,7 +43,6 @@ State = Idle | AwaitingVision | AwaitingApproval | Unlocked
 @dataclass(frozen=True)
 class Machine:
     state: State = Idle()
-    fill_pct: float = 0
     slot_present: bool = False
     alarm: bool = False
 
@@ -50,11 +50,6 @@ class Machine:
 @dataclass(frozen=True)
 class Slot:
     present: bool
-
-
-@dataclass(frozen=True)
-class Fill:
-    pct: float
 
 
 @dataclass(frozen=True)
@@ -88,7 +83,7 @@ class Tick:
     pass
 
 
-Input = Slot | Fill | Lid | Motion | Vision | Face | Owner | Tick
+Input = Slot | Lid | Motion | Vision | Face | Owner | Tick
 
 
 @dataclass(frozen=True)
@@ -104,7 +99,7 @@ class Command:
 @dataclass(frozen=True)
 class Event:
     name: Literal[
-        "unlocked", "locked", "denied_no_match", "denied_full", "theft_alarm", "vision_timeout",
+        "unlocked", "locked", "denied_no_match", "theft_alarm", "vision_timeout",
         "approval_requested", "denied_by_owner", "approval_timeout", "owner_unlocked", "face_denied",
     ]
 
@@ -112,7 +107,7 @@ class Event:
 @dataclass(frozen=True)
 class Approval:
     pending: bool
-    result: Literal["", "approved", "denied", "timeout", "full"] = ""
+    result: Literal["", "approved", "denied", "timeout"] = ""
 
 
 Action = Capture | Command | Event | Approval
@@ -121,8 +116,6 @@ Action = Capture | Command | Event | Approval
 def step(m: Machine, event: Input, now: float, cfg: Config) -> tuple[Machine, list[Action]]:
     state = m.state
     match event:
-        case Fill(pct):
-            return replace(m, fill_pct=pct), []
         case Motion(alarm):
             rising = alarm and not m.alarm
             return replace(m, alarm=alarm), [Event("theft_alarm")] if rising else []
@@ -139,8 +132,6 @@ def step(m: Machine, event: Input, now: float, cfg: Config) -> tuple[Machine, li
                         [Approval(True), Event("approval_requested")],
                     )
                 return replace(m, state=Idle()), [Event("denied_no_match")]
-            if m.fill_pct >= cfg.full_pct:
-                return replace(m, state=Idle()), [Event("denied_full")]
             return (
                 replace(m, state=Unlocked(now, lid_opened=False)),
                 [Command("unlock"), Event("unlocked")],
@@ -155,8 +146,6 @@ def step(m: Machine, event: Input, now: float, cfg: Config) -> tuple[Machine, li
         case Owner(approve=approved) if isinstance(state, AwaitingApproval):
             if not approved:
                 return replace(m, state=Idle()), [Approval(False, "denied"), Event("denied_by_owner")]
-            if m.fill_pct >= cfg.full_pct:
-                return replace(m, state=Idle()), [Approval(False, "full"), Event("denied_full")]
             return (
                 replace(m, state=Unlocked(now, lid_opened=False)),
                 [Approval(False, "approved"), Command("unlock"), Event("unlocked")],
@@ -199,3 +188,10 @@ def is_alarm(accel: Vec, baseline: Vec, cfg: Config) -> bool:
         tilt_deg(accel, baseline) > cfg.tilt_alarm_deg
         or abs(_norm(accel) - 1.0) > cfg.accel_alarm_g
     )
+
+
+def slot_present(cm: float | None, was_present: bool, cfg: Config) -> bool:
+    """cm is None when the read failed."""
+    if cm is None or cfg.slot_near_cm < cm < cfg.slot_far_cm:
+        return was_present
+    return cm <= cfg.slot_near_cm

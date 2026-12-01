@@ -5,14 +5,13 @@ import io
 import json
 import os
 import queue
-import statistics
 import struct
 import sys
 import time
 
 from logic import (
-    Approval, Capture, Command, Config, Event, Face, Fill, Lid, Machine, Motion, Owner, Slot, Tick, Vision,
-    is_alarm, step, tilt_deg,
+    Approval, Capture, Command, Config, Event, Face, Lid, Machine, Motion, Owner, Slot, Tick, Vision,
+    is_alarm, slot_present, step, tilt_deg,
 )
 
 MPU_ADDR = 0x68
@@ -107,30 +106,24 @@ def open_imu():
         sys.exit(f"I2C bus 1 not available ({e}). Run: sudo raspi-config nonint do_i2c 0, then reboot.")
 
 
-def open_fill_sensor():
+def open_slot_sensor():
     gpiozero = need("gpiozero")
-    trig, echo = int(env("FILL_TRIG_PIN", 17)), int(env("FILL_ECHO_PIN", 4))
-    depth = float(env("BOX_DEPTH_CM", 20))
+    trig, echo = int(env("SLOT_TRIG_PIN", 17)), int(env("SLOT_ECHO_PIN", 4))
     try:
-        sensor = gpiozero.DistanceSensor(
-            echo=echo, trigger=trig, max_distance=max(2.0, depth / 100.0 + 0.2)
-        )
+        return gpiozero.DistanceSensor(echo=echo, trigger=trig, max_distance=2.0)
     except Exception as e:
         sys.exit(
             f"HC-SR04 on trig GPIO{trig} / echo GPIO{echo} failed ({e}). "
             "Check the wiring: VCC 5V, Echo needs the 1k/2k divider."
         )
-    return sensor, depth
 
 
-def read_fill(sensor, depth_cm):
-    """Median of 3 echo reads in cm; (None, None) when the echo failed."""
+def read_slot_cm(sensor):
+    """Distance in cm, capped at the sensor's range when nothing is in front; None when the read failed."""
     try:
-        cm = statistics.median([sensor.distance * 100.0 for _ in range(3)])
+        return sensor.distance * 100.0
     except Exception:
-        return None, None
-    pct = max(0.0, min(100.0, (depth_cm - cm) / depth_cm * 100.0))
-    return cm, pct
+        return None
 
 
 def open_servo():
@@ -154,35 +147,37 @@ def run_check(camera_spec):
     print("Saved check.jpg. Open it and check the label would be readable.", flush=True)
     bus = open_imu()
     baseline = calibrate(bus)
-    print("slot and lid live on the ESP32 now; they appear here over MQTT in a real run.", flush=True)
+    slot_sensor = open_slot_sensor()
+    print("lid lives on the ESP32; it appears here over MQTT in a real run.", flush=True)
     while True:
         tilt = tilt_deg(read_accel(bus), baseline)
-        print(f"tilt={tilt:.1f}", flush=True)
+        cm = read_slot_cm(slot_sensor)
+        print(f"tilt={tilt:.1f} slot={'no echo' if cm is None else f'{cm:.1f} cm'}", flush=True)
         time.sleep(0.5)
 
 
 def run_gateway(camera_spec, cfg):
     import paho.mqtt.client as mqtt
 
-    host = env("MQTT_HOST", "localhost")
+    host, port = env("MQTT_HOST", "localhost"), int(env("MQTT_PORT", 1883))
     capture = open_camera(camera_spec)
     bus = open_imu()
     baseline = calibrate(bus)
-    fill_sensor, depth_cm = open_fill_sensor()
+    slot_sensor = open_slot_sensor()
     servo, lock_angle, unlock_angle = open_servo()
 
     inbox = queue.Queue()
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
     client.on_connect = lambda c, u, f, rc, p: c.subscribe(
         [("parcelbox/vision/result", 1), ("parcelbox/vision/face", 1), ("parcelbox/cmd/approve", 1),
-         ("parcelbox/node/lid", 0), ("parcelbox/node/slot", 0)]
+         ("parcelbox/node/lid", 0)]
     )
     client.on_message = lambda c, u, msg: inbox.put((msg.topic, msg.payload))
     try:
-        client.connect(host, 1883, keepalive=30)
+        client.connect(host, port, keepalive=30)
     except OSError as e:
         sys.exit(
-            f"mqtt failed: cannot reach broker at {host}:1883 ({e}). "
+            f"mqtt failed: cannot reach broker at {host}:{port} ({e}). "
             "Check MQTT_HOST, that both machines are on the same network, and the firewall."
         )
     client.loop_start()
@@ -257,15 +252,11 @@ def run_gateway(camera_spec, cfg):
                     return Face(bool(data["match"]))
                 case "parcelbox/node/lid":
                     return Lid(bool(data["open"]))
-                case "parcelbox/node/slot":
-                    return Slot(bool(data["present"]))
         except (ValueError, KeyError, TypeError) as e:
             print(f"ignored bad message on {topic}: {e}", flush=True)
 
     machine = Machine()
     last_lid = None   # latest lid level from the ESP32, republished as gw/lid
-    last_slot = None  # latest slot level from the ESP32, republished as gw/slot
-    last_fill_read = -PUBLISH_EVERY  # the HC-SR04 is read on this cadence, like the node did
     try:
         while True:
             now = time.monotonic()
@@ -274,8 +265,6 @@ def run_gateway(camera_spec, cfg):
                 event = parse(*inbox.get())
                 if isinstance(event, Lid):
                     last_lid = event.open
-                elif isinstance(event, Slot):
-                    last_slot = event.present
                 if event:
                     events.append(event)
 
@@ -286,8 +275,14 @@ def run_gateway(camera_spec, cfg):
                 accel = None
             if last_lid is not None:
                 publish_state("parcelbox/gw/lid", last_lid, {"open": int(last_lid)}, now)
-            if last_slot is not None:
-                publish_state("parcelbox/gw/slot", last_slot, {"present": int(last_slot)}, now)
+            cm = read_slot_cm(slot_sensor)
+            present = slot_present(cm, machine.slot_present, cfg)
+            if present != machine.slot_present:
+                events.append(Slot(present))
+            if cm is not None:
+                publish_state(
+                    "parcelbox/gw/slot", present, {"present": int(present), "distance_cm": round(cm, 1)}, now
+                )
             if accel is not None:
                 alarm = is_alarm(accel, baseline, cfg)
                 publish_state(
@@ -300,15 +295,6 @@ def run_gateway(camera_spec, cfg):
                     now,
                 )
                 events.append(Motion(alarm))
-            if now - last_fill_read >= PUBLISH_EVERY:
-                last_fill_read = now
-                cm, pct = read_fill(fill_sensor, depth_cm)
-                if pct is not None:
-                    publish_json(
-                        "parcelbox/node/fill",
-                        {"distance_cm": round(cm, 1), "fill_pct": round(pct)},
-                    )
-                    events.append(Fill(pct))
             events.append(Tick())
             for event in events:
                 machine, actions = step(machine, event, now, cfg)
@@ -326,7 +312,8 @@ def main():
     parser.add_argument("--check", action="store_true", help="test sensors and camera, no MQTT")
     args = parser.parse_args()
     cfg = Config(
-        full_pct=float(env("FULL_PCT", 85)),
+        slot_near_cm=float(env("SLOT_NEAR_CM", 20)),
+        slot_far_cm=float(env("SLOT_FAR_CM", 30)),
         relock_seconds=float(env("RELOCK_SECONDS", 30)),
         vision_timeout=float(env("VISION_TIMEOUT", 20)),
         tilt_alarm_deg=float(env("TILT_ALARM_DEG", 15)),
