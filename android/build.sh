@@ -26,7 +26,7 @@ rm -rf build
 mkdir -p build/classes build/dex
 
 "$BT/aapt2" link -o build/res.apk --manifest AndroidManifest.xml -I "$AJ" \
-  --min-sdk-version 29 --target-sdk-version 34
+  --min-sdk-version 29 --target-sdk-version 34 --version-code 1 --version-name 1.0
 javac --release 17 -Xlint:-options -cp "$AJ:$PAHO" -d build/classes src/com/parcelbox/owner/*.java
 "$BT/d8" --min-api 29 --lib "$AJ" --output build/dex $(find build/classes -name '*.class') "$PAHO"
 
