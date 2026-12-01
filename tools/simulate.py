@@ -18,11 +18,11 @@ c.connect(args.host, 1883)
 c.loop_start()
 pub = lambda topic, data: c.publish(topic, json.dumps(data))
 
-start, temp, fill, step, ok = time.time(), 30.0, 10.0, 0, True
+start, temp, step, ok, inside = time.time(), 30.0, 0, True, 0
 while not args.seconds or time.time() - start < args.seconds:
     temp += random.uniform(-0.3, 0.3)
     pub("parcelbox/node/env", {"temp_c": round(temp, 2)})
-    pub("parcelbox/node/fill", {"distance_cm": round(30 * (1 - fill / 100), 1), "fill_pct": round(fill, 1)})
+    pub("parcelbox/node/inside", {"present": inside, "raw": 1 - inside})
     tilt = abs(random.gauss(0, 1.5)) + (25 if step % 60 == 45 else 0)
     pub("parcelbox/gw/motion", {"ax": 0.0, "ay": round(math.sin(math.radians(tilt)), 3), "az": round(math.cos(math.radians(tilt)), 3),
                                 "tilt_deg": round(tilt, 1), "alarm": int(tilt > 15)})
@@ -40,6 +40,8 @@ while not args.seconds or time.time() - start < args.seconds:
         pub("parcelbox/gw/event", {"event": "unlocked" if ok else "denied_no_match"})
     if phase == 9 and ok:
         pub("parcelbox/gw/event", {"event": "locked"})
-        fill = min(fill + random.uniform(5, 15), 95) if fill < 90 else 5
+        inside = 1
+    if phase == 12 and step // STEPS_PER_DELIVERY % 3 == 2:
+        inside = 0  # the owner empties the box every third cycle
     step += 1
     time.sleep(STEP_SECONDS)
