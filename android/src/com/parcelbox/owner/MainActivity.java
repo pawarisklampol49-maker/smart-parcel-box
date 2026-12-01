@@ -99,7 +99,7 @@ public class MainActivity extends Activity implements State.Listener {
         State.listeners.remove(this);
         ticker.removeCallbacks(tick);
         hero.stopAnimations();
-        delivery.stopAnimations();
+        delivery.unbind();
     }
 
     private void buildUi() {
@@ -240,17 +240,11 @@ public class MainActivity extends Activity implements State.Listener {
         listeningTo = ui.text(15, R.color.text, 400);
         words.addView(listeningTo, ui.lp(Ui.MATCH, Ui.WRAP, 3));
         connRow.addView(words, ui.weight(0));
-        TextView stop = ui.text(14, R.color.alert, 600);
-        stop.setText("Stop");
-        stop.setGravity(Gravity.CENTER);
-        stop.setMinHeight(ui.dp(48));
-        stop.setBackground(ui.pill(R.color.alert_soft, 12, 6.5f));
-        stop.setPadding(ui.dp(14), 0, ui.dp(14), 0);
-        stop.setOnClickListener(v -> startService(new Intent(this, MqttService.class).setAction(MqttService.ACTION_STOP)));
+        TextView stop = ui.button("Stop", 48, 14, 14, R.color.alert_soft, R.color.alert,
+                v -> startService(new Intent(this, MqttService.class).setAction(MqttService.ACTION_STOP)));
+        stop.setPadding(ui.dp(16), 0, ui.dp(16), 0);
         connRow.addView(stop);
-        LinearLayout.LayoutParams rp = ui.lp(Ui.MATCH, Ui.WRAP, -6);
-        rp.bottomMargin = ui.dp(-6);
-        card.addView(connRow, rp);
+        card.addView(connRow);
         return card;
     }
 
@@ -336,8 +330,7 @@ public class MainActivity extends Activity implements State.Listener {
         SimpleDateFormat fmt = new SimpleDateFormat("HH:mm:ss", Locale.ROOT);
         for (int i = 0; i < list.size(); i++) {
             State.Event e = list.get(i);
-            EventKind k = EventKind.of(e.name);
-            Tone tone = k == null ? Tone.NONE : k.tone;
+            Tone tone = EventKind.toneOf(e.name);
             FrameLayout line = new FrameLayout(this);
             if (list.size() > 1) {
                 View rail = new View(this);
@@ -353,7 +346,7 @@ public class MainActivity extends Activity implements State.Listener {
             dot.setBackground(ui.oval(tone.fg));
             content.addView(dot, ui.lp(ui.dp(10), ui.dp(10)));
             TextView label = ui.text(15, R.color.text, 400);
-            label.setText(k == null ? e.name : k.label);
+            label.setText(EventKind.labelOf(e.name));
             LinearLayout.LayoutParams lp = ui.weight(0);
             lp.leftMargin = ui.dp(12);
             content.addView(label, lp);

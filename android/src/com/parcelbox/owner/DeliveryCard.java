@@ -104,7 +104,7 @@ final class DeliveryCard extends LinearLayout {
         pill.setText(left + " s");
     }
 
-    void stopAnimations() {
+    void unbind() {
         bar.animate().cancel();
         bound = null;
     }

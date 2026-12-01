@@ -5,7 +5,6 @@ import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
 import android.view.View;
@@ -34,10 +33,10 @@ final class Ui {
         return c.getColor(res);
     }
 
-    TextView text(float sp, int color, int weight) {
+    TextView text(float sp, int colorRes, int weight) {
         TextView t = new TextView(c);
         t.setTextSize(sp);
-        t.setTextColor(color(color));
+        t.setTextColor(color(colorRes));
         t.setTypeface(Typeface.create(Typeface.DEFAULT, weight, false));
         t.setIncludeFontPadding(false);
         return t;
@@ -50,30 +49,30 @@ final class Ui {
         return t;
     }
 
-    ImageView icon(int drawable, int color) {
+    ImageView icon(int drawableRes, int tintRes) {
         ImageView v = new ImageView(c);
-        v.setImageResource(drawable);
-        v.setImageTintList(ColorStateList.valueOf(color(color)));
+        v.setImageResource(drawableRes);
+        v.setImageTintList(ColorStateList.valueOf(color(tintRes)));
         return v;
     }
 
-    GradientDrawable round(int fill, float radius) {
+    GradientDrawable round(int fillRes, float radiusDp) {
         GradientDrawable d = new GradientDrawable();
-        d.setColor(color(fill));
-        d.setCornerRadius(dp(radius));
+        d.setColor(color(fillRes));
+        d.setCornerRadius(dp(radiusDp));
         return d;
     }
 
-    GradientDrawable round(int fill, float radius, int stroke) {
-        GradientDrawable d = round(fill, radius);
-        d.setStroke(dp(1), color(stroke));
+    GradientDrawable round(int fillRes, float radiusDp, int strokeRes) {
+        GradientDrawable d = round(fillRes, radiusDp);
+        d.setStroke(dp(1), color(strokeRes));
         return d;
     }
 
-    GradientDrawable oval(int fill) {
+    GradientDrawable oval(int fillRes) {
         GradientDrawable d = new GradientDrawable();
         d.setShape(GradientDrawable.OVAL);
-        d.setColor(color(fill));
+        d.setColor(color(fillRes));
         return d;
     }
 
@@ -81,18 +80,14 @@ final class Ui {
         return new RippleDrawable(ColorStateList.valueOf(color(R.color.ripple)), content, null);
     }
 
-    TextView button(String label, float height, float radius, float sp, int fill, int textColor, View.OnClickListener l) {
-        TextView b = text(sp, textColor, 600);
+    TextView button(String label, float heightDp, float radiusDp, float sp, int fillRes, int textRes, View.OnClickListener l) {
+        TextView b = text(sp, textRes, 600);
         b.setText(label);
         b.setGravity(Gravity.CENTER);
-        b.setMinHeight(dp(height));
-        b.setBackground(ripple(round(fill, radius)));
+        b.setMinHeight(dp(heightDp));
+        b.setBackground(ripple(round(fillRes, radiusDp)));
         b.setOnClickListener(l);
         return b;
-    }
-
-    Drawable pill(int fill, float radius, float insetV) {
-        return ripple(new InsetDrawable(round(fill, radius), 0, dp(insetV), 0, dp(insetV)));
     }
 
     LinearLayout row() {
@@ -112,15 +107,15 @@ final class Ui {
         return new LinearLayout.LayoutParams(w, h);
     }
 
-    LinearLayout.LayoutParams lp(int w, int h, float top) {
+    LinearLayout.LayoutParams lp(int w, int h, float topDp) {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w, h);
-        p.topMargin = dp(top);
+        p.topMargin = dp(topDp);
         return p;
     }
 
-    LinearLayout.LayoutParams weight(float top) {
+    LinearLayout.LayoutParams weight(float topDp) {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, WRAP, 1);
-        p.topMargin = dp(top);
+        p.topMargin = dp(topDp);
         return p;
     }
 }

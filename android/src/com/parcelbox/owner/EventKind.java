@@ -15,15 +15,25 @@ enum EventKind {
     FACE_DENIED("Face not recognized", Tone.ALERT),
     THEFT_ALARM("Theft alarm", Tone.ALERT);
 
-    final String label;
-    final Tone tone;
+    private final String label;
+    private final Tone tone;
 
     EventKind(String label, Tone tone) {
         this.label = label;
         this.tone = tone;
     }
 
-    static EventKind of(String name) {
+    static String labelOf(String name) {
+        EventKind k = known(name);
+        return k == null ? name : k.label;
+    }
+
+    static Tone toneOf(String name) {
+        EventKind k = known(name);
+        return k == null ? Tone.NONE : k.tone;
+    }
+
+    private static EventKind known(String name) {
         try {
             return valueOf(name.toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
