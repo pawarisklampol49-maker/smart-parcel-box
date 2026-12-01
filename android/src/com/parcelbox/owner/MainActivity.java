@@ -106,6 +106,8 @@ public class MainActivity extends Activity implements State.Listener {
         root = ui.column();
         root.setPadding(ui.dp(20), 0, ui.dp(20), ui.dp(26));
         ScrollView scroll = new ScrollView(this);
+        // After a hardware key press the ScrollView can hold focus, and the default highlight greys the whole screen.
+        scroll.setDefaultFocusHighlightEnabled(false);
         scroll.addView(root);
         setContentView(scroll);
 
