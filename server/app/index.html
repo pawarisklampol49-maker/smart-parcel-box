@@ -38,23 +38,15 @@ h2 { font-size: 0.8rem; margin: 0 0 8px; color: var(--muted); text-transform: up
 #conn { font-size: 0.85rem; padding: 4px 10px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
 #conn.up { color: var(--ok); border-color: var(--ok); }
 #conn.down { color: var(--warn); border-color: var(--warn); }
-#approval { border-color: var(--accent); border-width: 2px; }
-#approval img { display: block; width: 100%; max-height: 50vh; object-fit: contain; border-radius: 10px; background: #000; margin-bottom: 10px; }
+#arrived { border-color: var(--accent); border-width: 2px; }
+#arrived img { display: block; width: 100%; max-height: 50vh; object-fit: contain; border-radius: 10px; background: #000; margin-bottom: 10px; }
 #ocr { font-size: 1.15rem; font-weight: 600; margin: 0 0 4px; white-space: pre-wrap; }
 #caption { margin: 0 0 8px; color: var(--muted); }
-#countdown { font-variant-numeric: tabular-nums; color: var(--warn); font-weight: 600; margin: 0 0 12px; }
-.buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-button {
-  min-height: 64px; border: 0; border-radius: 12px; font: inherit; font-size: 1.1rem; font-weight: 700;
-  color: #fff; cursor: pointer; touch-action: manipulation;
-}
-#open { background: var(--ok); }
-#deny { background: var(--bad); }
-button:disabled { opacity: 0.4; cursor: default; }
-#result { font-size: 1.2rem; font-weight: 700; text-align: center; }
+#allow { margin: 0; font-weight: 600; }
+#allow.ok { color: var(--ok); }
+#allow.bad { color: var(--warn); }
 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .grid div { background: var(--bg); border-radius: 10px; padding: 8px 10px; }
-.grid div:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .grid b { display: block; font-size: 1.15rem; }
 .grid span { font-size: 0.8rem; color: var(--muted); }
 .alarm { color: var(--bad); }
@@ -69,19 +61,12 @@ li time { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
 <main>
   <header><h1>Parcel Box</h1><span id="conn" class="down">connecting</span></header>
 
-  <section id="approval" class="card" hidden>
-    <h2>Delivery waiting</h2>
-    <img id="photo" alt="Parcel label photo">
+  <section id="arrived" class="card" hidden>
+    <h2>Parcel arrived</h2>
+    <img id="photo" alt="Parcel photo">
     <p id="ocr"></p>
-    <p id="caption" hidden></p>
-    <p id="countdown"></p>
-    <div class="buttons">
-      <button id="open" type="button">Open box</button>
-      <button id="deny" type="button">Keep locked</button>
-    </div>
+    <p id="allow"></p>
   </section>
-
-  <section id="resultCard" class="card" hidden><p id="result"></p></section>
 
   <section class="card">
     <h2>Status</h2>
@@ -89,6 +74,7 @@ li time { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
       <div><b id="lock">-</b><span>Lock</span></div>
       <div><b id="lid">-</b><span>Lid</span></div>
       <div><b id="inside">-</b><span>Parcel inside</span></div>
+      <div><b id="nearby">-</b><span>Someone nearby</span></div>
       <div><b id="temp">-</b><span>Temperature</span></div>
       <div><b id="alarm">-</b><span>Theft alarm</span></div>
     </div>
@@ -103,27 +89,18 @@ li time { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
 <script src="mqtt-5.10.1.min.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
-const RESULTS = {
-  approved: 'Opened',
-  denied: 'Kept locked',
-  timeout: 'No answer, kept locked',
-  full: 'Box is full',
-};
 const EVENT_LABELS = {
-  unlocked: 'Unlocked', locked: 'Locked', denied_no_match: 'Denied, no match', denied_full: 'Denied, box full',
-  theft_alarm: 'Theft alarm', vision_timeout: 'Vision timeout', approval_requested: 'Approval requested',
-  denied_by_owner: 'Denied by owner', approval_timeout: 'Approval timed out',
+  parcel_arrived: 'Parcel arrived', vision_timeout: 'Name not read in time', locked: 'Locked',
+  owner_unlocked: 'Owner unlocked (face)', face_denied: 'Face not recognized', unlocked: 'Unlocked, box empty',
+  emptied: 'Parcel taken out', theft_alarm: 'Theft alarm',
 };
 const events = [];
-let deadline = 0;
-let lastSince = null;
-let resultTimer;
 
 const client = mqtt.connect(`ws://${location.hostname}:9001`, { reconnectPeriod: 2000 });
 const setConn = (text, cls) => { $('conn').textContent = text; $('conn').className = cls; };
 client.on('connect', () => {
   setConn('connected', 'up');
-  client.subscribe(['parcelbox/gw/approval', 'parcelbox/node/#', 'parcelbox/gw/motion', 'parcelbox/gw/event']);
+  client.subscribe(['parcelbox/gw/parcel', 'parcelbox/gw/slot', 'parcelbox/node/#', 'parcelbox/gw/motion', 'parcelbox/gw/event']);
 });
 client.on('reconnect', () => setConn('reconnecting', 'down'));
 client.on('offline', () => setConn('reconnecting', 'down'));
@@ -140,11 +117,8 @@ client.on('message', (topic, payload, packet) => {
 const showParcelInside = (d) => { $('inside').textContent = d.present ? 'Yes' : 'No'; };
 
 const HANDLERS = {
-  'parcelbox/gw/approval': (d, sentBeforeSubscribing) => {
-    if (d.pending) showRequest(d);
-    else if (sentBeforeSubscribing) hideApproval();
-    else showResult(d.result);
-  },
+  'parcelbox/gw/parcel': (d) => showParcel(d),
+  'parcelbox/gw/slot': (d) => { $('nearby').textContent = d.present ? 'Yes' : 'No'; },
   'parcelbox/node/lock': (d) => { $('lock').textContent = d.locked ? 'Locked' : 'Unlocked'; },
   'parcelbox/node/lid': (d) => { $('lid').textContent = d.open ? 'Open' : 'Closed'; },
   'parcelbox/node/inside': showParcelInside,
@@ -158,56 +132,15 @@ const HANDLERS = {
   'parcelbox/gw/event': (d) => addEvent(d.event),
 };
 
-function showRequest(d) {
-  clearTimeout(resultTimer);
-  $('resultCard').hidden = true;
+function showParcel(d) {
+  $('arrived').hidden = !d.inside;
+  if (!d.inside) return;
   $('photo').hidden = !d.photo;
   if (d.photo) $('photo').src = `data:image/jpeg;base64,${d.photo}`;
-  $('ocr').textContent = d.ocr_text || '';
-  $('caption').textContent = d.caption || '';
-  $('caption').hidden = !d.caption;
-  // A retained message replays on every reconnect, so only a new `since` is a new request.
-  if (d.since !== lastSince) {
-    lastSince = d.since;
-    // Count down on the phone's clock: the Pi has no clock battery and can be minutes off.
-    deadline = Date.now() + d.timeout_s * 1000;
-    $('open').disabled = $('deny').disabled = false;
-    if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
-  }
-  $('approval').hidden = false;
-  tick();
+  $('ocr').textContent = (d.ocr_text || '').trim() || 'Name not readable';
+  $('allow').textContent = d.match ? 'On your allow list' : 'Not on your allow list';
+  $('allow').className = d.match ? 'ok' : 'bad';
 }
-
-function hideApproval() {
-  deadline = 0;
-  $('approval').hidden = true;
-  $('resultCard').hidden = true;
-}
-
-function showResult(result) {
-  hideApproval();
-  const text = RESULTS[result];
-  if (!text) return;
-  $('result').textContent = text;
-  $('resultCard').hidden = false;
-  clearTimeout(resultTimer);
-  resultTimer = setTimeout(() => { $('resultCard').hidden = true; }, 5000);
-}
-
-function answer(choice) {
-  $('open').disabled = $('deny').disabled = true;
-  client.publish('parcelbox/cmd/approve', choice, { qos: 1 });
-}
-$('open').onclick = () => answer('approve');
-$('deny').onclick = () => answer('deny');
-
-function tick() {
-  if (!deadline) return;
-  const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
-  $('countdown').textContent = `${left} s left to answer`;
-  if (!left) $('open').disabled = $('deny').disabled = true;
-}
-setInterval(tick, 500);
 
 function addEvent(name) {
   if (!name) return;
