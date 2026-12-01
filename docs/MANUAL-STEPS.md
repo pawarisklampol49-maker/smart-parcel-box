@@ -41,6 +41,7 @@ Also get:
 - [ ] A box with a lid (plastic or thick cardboard), plus tape and hot glue.
 - [ ] **Power.** A USB cable for the ESP32, the Pi's own power supply, and a phone with a hotspot.
 - [ ] Printed or hand-written **test labels** (section 9).
+- [ ] **Masking tape and spare cardboard.** They hold the borrowed boards and sensors without glue (section 7).
 
 ## 2. Network (do this first)
 
@@ -238,6 +239,7 @@ At start the gateway calibrates the MPU6050 and the ESP32 calibrates the KY-018,
 
 ## 7. Build the box
 
+<<<<<<< HEAD
 - **Lock.** Glue the servo inside the box, just under the lid edge. With the arm at `LOCK_ANGLE` it should sit under a tab (plastic or cardboard) glued to the lid, so the lid can't lift. At `UNLOCK_ANGLE` it should swing clear.
 - **Lid sensor.** Glue the KY-018 inside the box near the lid seam, so opening the lid lets light in and closing leaves it dark. Its wires go to the ESP32.
 - **Slot sensor.** Mount KY-032 at the outside "drop zone", pointing outward, where a courier holds the parcel label. Its wires run to the ESP32.
@@ -246,17 +248,37 @@ At start the gateway calibrates the MPU6050 and the ESP32 calibrates the KY-018,
 - **Temperature.** Put KY-013 inside the box.
 - **MPU6050.** Glue it flat to the inside wall or floor of the box, so it moves with the box.
 - **Boards.** Put the ESP32 inside the box. The Pi can sit next to the box, since it carries the camera and MPU6050 wires.
+=======
+The ESP32, the Pi and the sensors go back to the teacher, so **don't glue them**.
+Glue only your own things: the servo, the magnet, the cardboard tab, the camera post and the cardboard wall.
+No glue doesn't mean everything goes on the floor. Many parts can sit on the floor of the electronics corner.
+The parts that must be high or outside sit in a cardboard holder that you glue to the box, or under masking tape. Both leave the part clean.
+Don't stick double-sided tape or Velcro on the boards or sensors.
+
+- **Electronics corner.** Glue a cardboard wall across the box, about 8 cm behind the front wall. Both boards, the power banks and the MPU6050 sit on the floor of this front strip, so parcels never land on them. Parcels go in the bigger part behind it.
+- **Lock.** Glue the servo inside the front wall, in the middle, just under the lid edge. With the arm at `LOCK_ANGLE` it should sit under a cardboard tab glued to the lid, so the lid can't lift. At `UNLOCK_ANGLE` it should swing clear.
+- **Lid sensor.** Glue the magnet to the lid. Put the KY-025 in a small cardboard pocket glued to the top of the front wall, or tape it there, right under the magnet, so they almost touch when the lid is closed.
+- **Pi and camera.** The camera has to be outside to see the label, and its ribbon is only 20 cm. So the Pi can't lie on the floor itself. Set it on a small cardboard box (about 12 cm tall) at the right end of the electronics corner, with a strip of masking tape so it can't slide. Pass the ribbon through a thin slit near the top of the front wall. Glue a short post to the outside of the front wall so the camera sits about 8 cm above the top edge, looking down. Lay the camera face down on a cardboard tray glued to the post, with a hole for the lens, and hold it with a strip of masking tape. Keep tape off the lens. Don't fold the ribbon sharply.
+- **Drop zone.** Mark a square on the floor in front of the box with tape. The courier puts the parcel there with the label facing up, about 20 cm below the camera. Light the label well. OCR fails in the dark.
+- **Slot sensor.** Tape the KY-032 low on the outside of the front wall (about 6 cm up), pointing at the drop zone. Keep its two LEDs uncovered. Pass its wires through a small hole.
+- **ESP32.** Lay its breadboard flat on the floor of the electronics corner, left half. If the breadboard is borrowed too, don't peel off its sticky back. The ultrasonic wires need about 22 cm to reach it, so join two jumpers and wrap the joint in tape.
+- **Fill level.** Cut two holes in a cardboard strip, so the ultrasonic's two round sensors push through and hold. Glue the strip to the top of the cardboard wall on the parcel side, pointing **down**. Measure the distance from the sensor to the floor in cm, and put it in `BOX_DEPTH_CM` (section 5).
+- **Temperature.** Tape the KY-013 low on the cardboard wall, on the parcel side. The boards and power banks warm up the electronics corner.
+- **MPU6050.** Lay it flat on the floor of the electronics corner and put masking tape over both ends, so it can't slide and moves with the box.
+- **Power.** A USB power bank on the corner floor can power the ESP32. The Pi needs a strong supply. Use its own charger through a small hole if you can, because a weak power bank makes it restart.
+- **Wires.** Each sensor connects only to its own board. Tape the wires flat to the walls, and wrap each jumper joint in tape so it can't slip off.
+>>>>>>> origin/main
 
 ## 8. Full system test (this is also the video demo)
 
 Run all four pieces: the server (section 3, **without** the simulator), the vision service (section 4), the ESP32 (section 5) and the gateway (section 6).
 Then go through this list:
 
-1. **Right recipient:** hold a label with the owner name at the slot. Within about 10 seconds the dashboard shows the OCR text (OCR takes about 5 s per photo on a laptop CPU), the lock goes **UNLOCKED** and Events shows `unlocked`.
+1. **Right recipient:** put a parcel with the owner name on the drop zone, label facing up. Within about 10 seconds the dashboard shows the OCR text (OCR takes about 5 s per photo on a laptop CPU), the lock goes **UNLOCKED** and Events shows `unlocked`.
 2. Open the lid, put a parcel in and close the lid. The box locks itself, and Events shows `locked`.
-3. **Wrong recipient:** hold a label with another name. The box stays locked, and Events shows `denied_no_match`.
+3. **Wrong recipient:** do the same with another name on the label. The box stays locked, and Events shows `denied_no_match`.
 4. **No lid opened:** unlock with a right label but don't open the lid. It relocks after 30 s.
-5. **Box full:** put enough in that fill goes above 85 %, then hold a right label. Events shows `denied_full`.
+5. **Box full:** put enough in that fill goes above 85 %, then try a right label again. Events shows `denied_full`.
 6. **Theft:** tilt or lift the box. Theft alarm turns red, and Events shows `theft_alarm`.
 
 If a step fails, see **Troubleshooting** at the bottom.
@@ -265,7 +287,7 @@ If a step fails, see **Troubleshooting** at the bottom.
 
 1. Make **at least 40 labels**: 20 with the owner name (some English, some Thai, some printed, some hand-written) and 20 with other names.
    Include hard cases on purpose, such as a blurry label, one far away, one in dim light, one tilted, one crumpled or one half covered. Those become your "unsuccessful cases".
-2. Take the photos with the **real box camera**. Run the full system and hold each label at the slot.
+2. Take the photos with the **real box camera**. Run the full system and put each label face up on the drop zone.
    Every photo is saved on C's laptop in `vision/captures/`.
 3. Copy the photos into `eval/images/` and create `eval/images/labels.csv`:
 
