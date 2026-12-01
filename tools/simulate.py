@@ -8,7 +8,7 @@ import paho.mqtt.client as mqtt
 STEP_SECONDS = 2
 STEPS_PER_DELIVERY = 30
 DELIVERIES_PER_EMPTYING = 3
-EMPTY_FILL_PCT = 5.0
+AWAY_DISTANCE_CM = 120.0
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--host", default="localhost")
@@ -20,11 +20,10 @@ c.connect(args.host, 1883)
 c.loop_start()
 pub = lambda topic, data: c.publish(topic, json.dumps(data))
 
-start, temp, step, ok, inside, fill = time.time(), 30.0, 0, True, 0, EMPTY_FILL_PCT
+start, temp, step, ok, inside = time.time(), 30.0, 0, True, 0
 while not args.seconds or time.time() - start < args.seconds:
     temp += random.uniform(-0.3, 0.3)
     pub("parcelbox/node/env", {"temp_c": round(temp, 2)})
-    pub("parcelbox/node/fill", {"distance_cm": round(30 * (1 - fill / 100), 1), "fill_pct": round(fill, 1)})
     pub("parcelbox/node/inside", {"present": inside, "raw": 1 - inside})
     tilt = abs(random.gauss(0, 1.5)) + (25 if step % 60 == 45 else 0)
     pub("parcelbox/gw/motion", {"ax": 0.0, "ay": round(math.sin(math.radians(tilt)), 3), "az": round(math.cos(math.radians(tilt)), 3),
@@ -33,7 +32,8 @@ while not args.seconds or time.time() - start < args.seconds:
         pub("parcelbox/gw/event", {"event": "theft_alarm"})
     phase = step % STEPS_PER_DELIVERY
     present, locked, lid = int(phase in (2, 3)), int(not (ok and 4 <= phase <= 8)), int(ok and phase in (6, 7))
-    pub("parcelbox/gw/slot", {"present": present})
+    distance = random.uniform(8, 16) if present else random.uniform(AWAY_DISTANCE_CM, AWAY_DISTANCE_CM + 30)
+    pub("parcelbox/gw/slot", {"present": present, "distance_cm": round(distance, 1)})
     pub("parcelbox/node/lock", {"locked": locked})
     pub("parcelbox/gw/lid", {"open": lid})
     if phase == 3:
@@ -44,9 +44,8 @@ while not args.seconds or time.time() - start < args.seconds:
     if phase == 9 and ok:
         pub("parcelbox/gw/event", {"event": "locked"})
         inside = 1
-        fill = min(fill + random.uniform(15, 25), 95.0)
     delivery = step // STEPS_PER_DELIVERY
     if phase == 12 and (delivery + 1) % DELIVERIES_PER_EMPTYING == 0:
-        inside, fill = 0, EMPTY_FILL_PCT
+        inside = 0
     step += 1
     time.sleep(STEP_SECONDS)
