@@ -160,7 +160,7 @@ def run_check(camera_spec):
 def run_gateway(camera_spec, cfg):
     import paho.mqtt.client as mqtt
 
-    host = env("MQTT_HOST", "localhost")
+    host, port = env("MQTT_HOST", "localhost"), int(env("MQTT_PORT", 1883))
     capture = open_camera(camera_spec)
     bus = open_imu()
     baseline = calibrate(bus)
@@ -175,10 +175,10 @@ def run_gateway(camera_spec, cfg):
     )
     client.on_message = lambda c, u, msg: inbox.put((msg.topic, msg.payload))
     try:
-        client.connect(host, 1883, keepalive=30)
+        client.connect(host, port, keepalive=30)
     except OSError as e:
         sys.exit(
-            f"mqtt failed: cannot reach broker at {host}:1883 ({e}). "
+            f"mqtt failed: cannot reach broker at {host}:{port} ({e}). "
             "Check MQTT_HOST, that both machines are on the same network, and the firewall."
         )
     client.loop_start()
