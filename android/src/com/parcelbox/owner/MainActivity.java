@@ -74,7 +74,7 @@ public class MainActivity extends Activity implements State.Listener {
     private boolean night;
     private int muted, primary;
     private EditText broker;
-    private TextView badge, detail, lock, lid, fill, temp, alarm, face, result, ocr, countdown;
+    private TextView badge, detail, lock, lid, inside, temp, alarm, face, result, ocr, countdown;
     private ImageView photo;
     private LinearLayout card, events;
 
@@ -170,7 +170,7 @@ public class MainActivity extends Activity implements State.Listener {
         LinearLayout r1 = tileRow(statusCard), r2 = tileRow(statusCard), r3 = tileRow(statusCard);
         lock = tile(r1, "Lock");
         lid = tile(r1, "Lid");
-        fill = tile(r2, "Fill");
+        inside = tile(r2, "Parcel inside");
         temp = tile(r2, "Temperature");
         alarm = tile(r3, "Theft alarm");
 
@@ -221,7 +221,7 @@ public class MainActivity extends Activity implements State.Listener {
 
         lock.setText(State.locked < 0 ? "-" : State.locked == 1 ? "Locked" : "Unlocked");
         lid.setText(State.lid < 0 ? "-" : State.lid == 1 ? "Open" : "Closed");
-        fill.setText(Double.isNaN(State.fillPct) ? "-" : Math.round(State.fillPct) + "%");
+        inside.setText(State.inside < 0 ? "-" : State.inside == 1 ? "Yes" : "No");
         temp.setText(Double.isNaN(State.tempC) ? "-" : String.format(Locale.ROOT, "%.1f \u00B0C", State.tempC));
         alarm.setText(State.alarm < 0 ? "-" : State.alarm == 1 ? "ALARM" : "Off");
         alarm.setTextColor(State.alarm == 1 ? (night ? 0xFFFF7468 : 0xFFC9362B) : primary);

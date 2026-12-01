@@ -47,7 +47,7 @@ final class State {
     static volatile Request request;
     static volatile int locked = -1;
     static volatile int lid = -1;
-    static volatile double fillPct = Double.NaN;
+    static volatile int inside = -1;
     static volatile double tempC = Double.NaN;
     static volatile int alarm = -1;
     static volatile List<Event> events = Collections.emptyList();
