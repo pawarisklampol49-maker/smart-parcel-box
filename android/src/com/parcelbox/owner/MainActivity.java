@@ -10,6 +10,7 @@ import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.content.res.TypedArray;
 import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -22,6 +23,7 @@ import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsetsController;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
@@ -79,9 +81,20 @@ public class MainActivity extends Activity implements State.Listener {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        if (getActionBar() != null) getActionBar().hide();
         prefs = getSharedPreferences(MqttService.PREFS, MODE_PRIVATE);
         if (saved != null && saved.getString("capture") != null) captureUri = Uri.parse(saved.getString("capture"));
         buildUi();
+        // After setContentView: installing the window decor resets the status bar appearance.
+        boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+        TypedArray bg = obtainStyledAttributes(new int[] {android.R.attr.colorBackground});
+        getWindow().setStatusBarColor(bg.getColor(0, Color.WHITE));
+        bg.recycle();
+        if (!night && Build.VERSION.SDK_INT >= 30) {
+            int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;
+            getWindow().getInsetsController().setSystemBarsAppearance(light, light);
+        }
 
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
