@@ -1,8 +1,10 @@
 services:
   mosquitto:
     image: eclipse-mosquitto:2.0.20
-    ports: ["1883:1883"]
-    volumes: ["./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro"]
+    ports: ["1883:1883", "9001:9001"]
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./app:/mosquitto/app:ro
     restart: unless-stopped
 
   influxdb:
