@@ -35,12 +35,12 @@ servo = AngularServo(pin, min_angle=0, max_angle=180, min_pulse_width=0.5 / 1000
 
 try:
     if sweep:
-        print(f"Servo on GPIO{pin}. Full travel test: 0 -> 180 -> 0, Ctrl+C to stop.")
+        print(f"Servo on GPIO{pin}. Travel test: 0 -> 90 -> 180 -> 90 -> 0, 2 s per position. Ctrl+C to stop.")
         while True:
-            for angle in list(range(0, 181, 10)) + list(range(170, -1, -10)):
+            for angle in (0, 90, 180, 90):
                 servo.angle = angle
                 print(f"{angle}°")
-                time.sleep(0.3)
+                time.sleep(2)
     else:
         print(f"Servo on GPIO{pin}. Sweeping lock ({lock_angle}°) <-> unlock ({unlock_angle}°). Ctrl+C to stop.")
         while True:
