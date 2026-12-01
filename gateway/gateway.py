@@ -47,10 +47,20 @@ def calibrate(bus):
     print("Calibrating MPU6050: keep the box still for 2 seconds...", flush=True)
     samples = []
     for _ in range(CALIBRATE_SAMPLES):
-        samples.append(read_accel(bus))
+        try:
+            samples.append(read_accel(bus))
+        except OSError:
+            pass  # a dropped I2C read is fine while the bus settles; keep going
         time.sleep(2 / CALIBRATE_SAMPLES)
+    if len(samples) < CALIBRATE_SAMPLES // 2:
+        sys.exit(
+            "MPU6050 calibration failed: too many I2C errors. "
+            "Check its 4 wires (VCC pin 1, GND pin 6, SDA pin 3, SCL pin 5) "
+            "and run i2cdetect -y 1 (it must show 68)."
+        )
     baseline = tuple(sum(axis) / len(samples) for axis in zip(*samples))
-    print("Calibrated. Resting gravity vector: (%.2f, %.2f, %.2f) g" % baseline, flush=True)
+    print(f"Calibrated from {len(samples)}/{CALIBRATE_SAMPLES} samples. "
+          "Resting gravity vector: (%.2f, %.2f, %.2f) g" % baseline, flush=True)
     return baseline
 
 
