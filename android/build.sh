@@ -32,6 +32,7 @@ javac --release 17 -Xlint:-options -cp "$AJ:$PAHO" -d build/classes \
   src/com/parcelbox/owner/*.java build/gen/com/parcelbox/owner/R.java
 javac --release 17 -Xlint:-options -cp build/classes -d build/test test/*.java
 java -cp build/classes:build/test com.parcelbox.owner.HeroCheck
+java -cp build/classes:build/test com.parcelbox.owner.FillCheck
 "$BT/d8" --min-api 29 --lib "$AJ" --output build/dex $(find build/classes -name '*.class') "$PAHO"
 
 cp build/res.apk build/unaligned.apk

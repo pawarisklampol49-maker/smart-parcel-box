@@ -14,4 +14,10 @@ enum Tone {
         this.fg = fg;
         this.soft = soft;
     }
+
+    // 85 is the gateway's default FULL_PCT, where the box starts refusing parcels.
+    static Tone ofFill(double pct) {
+        if (Double.isNaN(pct)) return NONE;
+        return pct >= 85 ? ALERT : pct >= 70 ? WARN : OK;
+    }
 }
