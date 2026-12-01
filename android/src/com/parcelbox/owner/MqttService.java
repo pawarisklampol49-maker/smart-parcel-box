@@ -42,7 +42,7 @@ public class MqttService extends Service implements MqttCallbackExtended {
     private static final String T_APPROVE_CMD = "parcelbox/cmd/approve";
     private static final String T_LOCK = "parcelbox/node/lock";
     private static final String T_LID = "parcelbox/node/lid";
-    private static final String T_FILL = "parcelbox/node/fill";
+    private static final String T_INSIDE = "parcelbox/node/inside";
     private static final String T_ENV = "parcelbox/node/env";
     private static final String T_MOTION = "parcelbox/gw/motion";
     private static final String T_EVENT = "parcelbox/gw/event";
@@ -90,7 +90,8 @@ public class MqttService extends Service implements MqttCallbackExtended {
         nm.createNotificationChannel(new NotificationChannel(CH_LISTEN, "Listening", NotificationManager.IMPORTANCE_LOW));
         nm.createNotificationChannel(new NotificationChannel(CH_ALERT, "Delivery alerts", NotificationManager.IMPORTANCE_HIGH));
         Notification n = new Notification.Builder(this, CH_LISTEN)
-                .setSmallIcon(android.R.drawable.stat_notify_sync)
+                .setSmallIcon(R.drawable.ic_stat_box)
+                .setColor(getColor(R.color.notification_accent))
                 .setContentTitle("Parcel Box")
                 .setContentText("Listening for deliveries")
                 .setContentIntent(openApp())
@@ -170,7 +171,7 @@ public class MqttService extends Service implements MqttCallbackExtended {
         State.changed();
         try {
             State.client.subscribe(
-                    new String[] {T_APPROVAL, T_LOCK, T_FACE_OUT, T_LID, T_FILL, T_ENV, T_MOTION, T_EVENT},
+                    new String[] {T_APPROVAL, T_LOCK, T_FACE_OUT, T_LID, T_INSIDE, T_ENV, T_MOTION, T_EVENT},
                     new int[] {1, 1, 1, 1, 1, 1, 1, 1});
         } catch (MqttException e) {
             State.status = "Subscribe failed";
@@ -205,8 +206,8 @@ public class MqttService extends Service implements MqttCallbackExtended {
             case T_LID:
                 State.lid = o.optInt("open", -1);
                 break;
-            case T_FILL:
-                State.fillPct = o.optDouble("fill_pct", Double.NaN);
+            case T_INSIDE:
+                State.inside = o.optInt("present", -1);
                 break;
             case T_ENV:
                 State.tempC = o.optDouble("temp_c", Double.NaN);
@@ -234,9 +235,10 @@ public class MqttService extends Service implements MqttCallbackExtended {
             Bitmap photo = null;
             String b64 = o.optString("photo");
             if (!b64.isEmpty()) photo = Img.decodeUpright(Base64.decode(b64, Base64.DEFAULT), 1024);
+            // The Pi clock can be minutes off, so count from when the phone received it.
+            long now = System.currentTimeMillis();
             State.Request r = new State.Request(since, o.optString("ocr_text"), o.optString("caption"), photo,
-                    // The Pi clock can be minutes off, so count from when the phone received it.
-                    System.currentTimeMillis() + o.optInt("timeout_s", 30) * 1000L);
+                    now, now + o.optInt("timeout_s", 30) * 1000L);
             State.request = r;
             State.result = "";
             postAlert(r);
@@ -249,7 +251,8 @@ public class MqttService extends Service implements MqttCallbackExtended {
         if (text == null) return;
         State.result = text;
         nm.notify(ID_RESULT, new Notification.Builder(this, CH_LISTEN)
-                .setSmallIcon(android.R.drawable.stat_notify_sync)
+                .setSmallIcon(R.drawable.ic_stat_box)
+                .setColor(getColor(R.color.notification_accent))
                 .setContentTitle("Parcel Box")
                 .setContentText(text)
                 .setContentIntent(openApp())
@@ -271,7 +274,8 @@ public class MqttService extends Service implements MqttCallbackExtended {
     private void postAlert(State.Request r) {
         String text = !r.ocr.isEmpty() ? r.ocr : !r.caption.isEmpty() ? r.caption : "A name not on your list";
         Notification.Builder b = new Notification.Builder(this, CH_ALERT)
-                .setSmallIcon(android.R.drawable.stat_notify_error)
+                .setSmallIcon(R.drawable.ic_stat_box)
+                .setColor(getColor(R.color.notification_accent))
                 .setContentTitle("Delivery waiting")
                 .setContentText(text)
                 .setContentIntent(openApp())
