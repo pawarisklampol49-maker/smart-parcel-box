@@ -5,3 +5,6 @@ __pycache__/
 vision/captures/
 eval/out/
 firmware/sensor_node/config.h
+android/build/
+android/libs/
+android/debug.keystore
