@@ -1,4 +1,4 @@
-import os, pathlib, urllib.request
+import math, os, pathlib, urllib.request
 import cv2
 import numpy as np
 
@@ -12,6 +12,8 @@ URLS = {
     RECOGNIZER_FILE: f"{ZOO}/face_recognition_sface/{RECOGNIZER_FILE}",
 }
 THRESHOLD = float(os.environ.get("OWNER_FACE_THRESHOLD", 0.363))  # OpenCV's SFace cosine threshold
+# YuNet misses a face that fills a large photo: a close-up was found at 640 px but not at 800 px. Try small copies first.
+DETECT_SIDES = (640, 320, math.inf)
 
 
 def best_match(embedding, owners, threshold=THRESHOLD) -> tuple[bool, float]:
@@ -33,6 +35,14 @@ def looks_like_onnx(data: bytes) -> bool:
 
 def face_area(face) -> float:
     return face[2] * face[3]
+
+
+def fit_within(img, side):
+    h, w = img.shape[:2]
+    scale = side / max(h, w)
+    if scale >= 1:
+        return img
+    return cv2.resize(img, (round(w * scale), round(h * scale)), interpolation=cv2.INTER_AREA)
 
 
 def _ensure(name):
@@ -58,13 +68,15 @@ class FaceModels:
         img = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
         if img is None:
             return None, 0
-        h, w = img.shape[:2]
-        self.detector.setInputSize((w, h))
-        _, faces = self.detector.detect(img)
-        if faces is None:
-            return None, 0
-        face = max(faces, key=face_area)
-        return self.recognizer.feature(self.recognizer.alignCrop(img, face)), len(faces)
+        for side in DETECT_SIDES:
+            scaled = fit_within(img, side)
+            h, w = scaled.shape[:2]
+            self.detector.setInputSize((w, h))
+            _, faces = self.detector.detect(scaled)
+            if faces is not None:
+                face = max(faces, key=face_area)
+                return self.recognizer.feature(self.recognizer.alignCrop(scaled, face)), len(faces)
+        return None, 0
 
     def load_owner(self):
         owners = []
