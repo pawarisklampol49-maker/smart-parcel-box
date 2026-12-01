@@ -54,8 +54,8 @@ Campus Wi-Fi usually blocks devices from talking to each other, and **the ESP32 
    - Linux: `ip route get 1.1.1.1` (the address after `src`)
    - Windows: `ipconfig` (the IPv4 address under **Wireless LAN adapter Wi-Fi**)
    - Mac: `ipconfig getifaddr en0`
-4. If the laptop runs a firewall, allow ports 1883 (MQTT) and 3000 (Grafana).
-   For example, on Linux: `sudo ufw allow 1883/tcp && sudo ufw allow 3000/tcp`. On Windows, click **Allow** when Docker asks.
+4. If the laptop runs a firewall, allow ports 1883 (MQTT), 3000 (Grafana) and 9001 (phone app).
+   For example, on Linux: `sudo ufw allow 1883/tcp && sudo ufw allow 3000/tcp && sudo ufw allow 9001/tcp`. On Windows, click **Allow** when Docker asks.
 
 ## 3. Server laptop: MQTT + InfluxDB + Grafana
 
@@ -89,6 +89,12 @@ docker compose -f server/docker-compose.yml down -v
 docker compose -f server/docker-compose.yml up -d
 ```
 
+### Phone app
+
+The broker also serves a small web app for the owner's phone. Connect the phone to the hotspot and open `http://LAPTOP_IP:9001`. To use it like an app, choose **Add to Home Screen** (the Chrome menu on Android, the Share button in Safari on iPhone).
+
+It shows the lock, lid, fill level, temperature and theft alarm, and the latest events. When a label has readable text but no name from the allow list (`OWNER_KEYWORDS`, section 4), the box stays locked and the app shows the photo with **Open box** and **Keep locked**. You have 60 seconds. **Open box** unlocks the box. **Keep locked**, or no answer, keeps it locked. To change the 60 seconds, set `APPROVAL_TIMEOUT` on the Pi before you start the gateway.
+
 ## 4. Gemini key + vision service (on C's laptop)
 
 1. Go to **https://aistudio.google.com/apikey** and create an API key. Never put the key in git.
@@ -104,7 +110,7 @@ docker compose -f server/docker-compose.yml up -d
    pytest -q                          # 6 passed
    ```
 
-3. Run it. `OWNER_KEYWORDS` = the names on the labels that should open the box (the owner). Use English and Thai spellings, separated by commas:
+3. Run it. `OWNER_KEYWORDS` is the allow list. Each name in it opens the box by itself. Use English and Thai spellings, separated by commas. A label with any other name goes to the phone app (section 3) for you to approve. Then start the service:
 
    ```sh
    export GEMINI_API_KEY=your-key
@@ -265,10 +271,11 @@ Then go through this list:
 
 1. **Right recipient:** put a parcel with the owner name on the drop zone, label facing up. Within about 10 seconds the dashboard shows the OCR text (OCR takes about 5 s per photo on a laptop CPU), the lock goes **UNLOCKED** and Events shows `unlocked`.
 2. Open the lid, put a parcel in and close the lid. The box locks itself about 3 seconds after the lid closes, and Events shows `locked`.
-3. **Wrong recipient:** do the same with another name on the label. The box stays locked, and Events shows `denied_no_match`.
-4. **No lid opened:** unlock with a right label but don't open the lid. It relocks after 30 s.
-5. **Box full:** put enough in that fill goes above 85 %, then try a right label again. Events shows `denied_full`.
-6. **Theft:** tilt or lift the box. Theft alarm turns red, and Events shows `theft_alarm`.
+3. **Unknown name:** do the same with another name on the label. The box stays locked, and the phone app shows the photo. Tap **Keep locked**, and Events shows `denied_by_owner`.
+4. **Owner approves:** try another unknown name and tap **Open box** in the app. The box unlocks, and it locks again about 3 seconds after the lid closes.
+5. **No lid opened:** unlock with a right label but don't open the lid. It relocks after 30 s.
+6. **Box full:** put enough in that fill goes above 85 %, then try a right label again. Events shows `denied_full`.
+7. **Theft:** tilt or lift the box. Theft alarm turns red, and Events shows `theft_alarm`.
 
 If a step fails, see **Troubleshooting** at the bottom.
 
@@ -307,7 +314,7 @@ If a step fails, see **Troubleshooting** at the bottom.
 | 5 (actuator) | Photo of the servo latch, locked and unlocked |
 | 6 (camera) | A capture from `vision/captures/` |
 | 7.1 / 7.2 | Vision service terminal showing OCR text + Gemini caption |
-| 8 | Dashboard Events: `unlocked` / `denied_no_match` after a label |
+| 8 | The phone app asking about an unknown name, and Dashboard Events showing `approval_requested`, then `unlocked` or `denied_by_owner` |
 | 9.1 / 9.2 | The metric table + a few success/failure photos from `eval/out/` |
 | 10 (MQTT) | **MQTT Explorer** app (mqtt-explorer.com) connected to `LAPTOP_IP:1883`, showing the `parcelbox/...` topics |
 | 11 (server) | `docker compose -f server/docker-compose.yml ps` output |
@@ -320,7 +327,7 @@ If a step fails, see **Troubleshooting** at the bottom.
 |---|---|
 | 0:00–0:30 | Problem (stolen / lost parcels) and what the box does |
 | 0:30–1:30 | Hardware tour: each sensor, which board it's on (Sensor Node vs Gateway), the I2C MPU6050, the servo lock |
-| 1:30–2:45 | Live demo: steps 1, 2, 3 and 6 of section 8, with the dashboard visible |
+| 1:30–2:45 | Live demo: steps 1, 2, 3, 4 and 7 of section 8, with the dashboard and the phone app visible |
 | 2:45–3:45 | System: MQTT Explorer topics → InfluxDB → Grafana live + history |
 | 3:45–4:30 | Vision: OCR text + Gemini caption, then the evaluation numbers and success/fail cases |
 | 4:30–5:00 | Strengths, limitations, wrap-up |
@@ -344,6 +351,8 @@ Copy the text from [`slides-content.md`](slides-content.md) into the course temp
 | Lid never shows `lid: open` | KY-018 sees the same light either way — aim it at the lid seam, add light, or set `LID_ADC_BASELINE` to the closed-box ADC count |
 | Box locks while the lid is still open | The KY-018 read dark for 3 s, for example under a shadow. Keep the room bright, or raise `LID_CLOSED_SECONDS` (default 3) on the Pi before you start the gateway. It must be longer than the 2 s between the ESP32's lid readings |
 | Box never locks after a delivery | The KY-018 still sees light with the lid closed. Cover light leaks and the boards' LEDs inside the box |
+| Phone app says `reconnecting` | The phone must be on the hotspot. Open `http://LAPTOP_IP:9001`, allow port 9001 in the firewall (section 2), and check the server is running |
+| Phone app never asks | It asks only when OCR read some text but no allowed name. Check the OCR text in the vision terminal |
 | Box never unlocks | Check the vision terminal: is the owner name in the OCR text, and is `OWNER_KEYWORDS` set? |
 | OCR text is garbage | Better light, camera closer, bigger/bolder label text |
 | `gemini failed: 429` | Free-tier rate limit. Wait a minute. The lock still works without Gemini |

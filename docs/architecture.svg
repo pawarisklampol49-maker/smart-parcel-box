@@ -39,10 +39,10 @@
   <text x="60" y="525" class="s">Lock state machine (decides when</text>
   <text x="60" y="550" class="s">to lock and unlock)</text>
   <line x1="60" y1="595" x2="350" y2="595" stroke="#9fd3b0"/>
-  <text x="60" y="620" class="m">pub  gw/lid, gw/slot,</text>
-  <text x="60" y="640" class="m">     gw/motion, gw/event,</text>
-  <text x="60" y="660" class="m">     gw/snapshot, cmd/lock</text>
-  <text x="60" y="690" class="m">sub  vision/result,</text>
+  <text x="60" y="620" class="m">pub  gw/lid, gw/slot, gw/motion,</text>
+  <text x="60" y="640" class="m">     gw/event, gw/snapshot,</text>
+  <text x="60" y="660" class="m">     cmd/lock, gw/approval</text>
+  <text x="60" y="690" class="m">sub  vision/result, cmd/approve,</text>
   <text x="60" y="710" class="m">     node/fill, node/lid,</text>
   <text x="60" y="730" class="m">     node/slot</text>
 
@@ -51,7 +51,7 @@
 
   <rect x="520" y="360" width="260" height="120" rx="10" fill="#fff4e5" stroke="#c05621" stroke-width="2"/>
   <text x="650" y="405" class="t" text-anchor="middle" font-size="20">MQTT broker</text>
-  <text x="650" y="435" class="s" text-anchor="middle">Mosquitto, port 1883</text>
+  <text x="650" y="435" class="s" text-anchor="middle">Mosquitto, ports 1883 and 9001</text>
   <text x="650" y="460" class="n" text-anchor="middle">every part talks only through here</text>
 
   <rect x="930" y="110" width="320" height="80" rx="10" fill="#f7fafc" stroke="#4a5568" stroke-width="2"/>
@@ -69,7 +69,7 @@
   <rect x="930" y="470" width="320" height="170" rx="10" fill="#fdf2f8" stroke="#b83280" stroke-width="2"/>
   <text x="945" y="500" class="t">Vision service (Python)</text>
   <text x="945" y="528" class="s">EasyOCR, Thai and English</text>
-  <text x="945" y="552" class="s">owner name match</text>
+  <text x="945" y="552" class="s">allow list match</text>
   <line x1="945" y1="570" x2="1235" y2="570" stroke="#f0b5d4"/>
   <text x="945" y="595" class="m">sub  gw/snapshot</text>
   <text x="945" y="618" class="m">pub  vision/result</text>
@@ -91,4 +91,11 @@
   <text x="815" y="525" class="n">MQTT</text>
   <line x1="1090" y1="640" x2="1090" y2="700" class="w" marker-start="url(#a)" marker-end="url(#a)"/>
   <text x="1100" y="675" class="n">HTTPS</text>
+
+  <rect x="520" y="690" width="300" height="85" rx="22" fill="#fff7ed" stroke="#c05621" stroke-width="2" stroke-dasharray="6 4"/>
+  <text x="535" y="720" class="t">Phone app (owner)</text>
+  <text x="535" y="745" class="s">approve or deny unknown names</text>
+  <text x="535" y="766" class="m">sub gw/approval  pub cmd/approve</text>
+  <line x1="650" y1="690" x2="650" y2="480" class="w" marker-start="url(#a)" marker-end="url(#a)"/>
+  <text x="660" y="590" class="n">WebSocket :9001</text>
 </svg>
