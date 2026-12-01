@@ -237,6 +237,7 @@ def main():
         vision_timeout=float(env("VISION_TIMEOUT", 20)),
         tilt_alarm_deg=float(env("TILT_ALARM_DEG", 15)),
         accel_alarm_g=float(env("ACCEL_ALARM_G", 0.35)),
+        lid_closed_seconds=float(env("LID_CLOSED_SECONDS", 3)),
     )
     camera = env("CAMERA", "picamera2")
     try:

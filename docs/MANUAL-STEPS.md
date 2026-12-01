@@ -324,3 +324,5 @@ Copy the text from [`slides-content.md`](slides-content.md) into the course temp
 | `gemini failed: 429` | Free-tier rate limit. Wait a minute. The lock still works without Gemini |
 | ESP32 resets when the servo moves | Power the servo from a separate 5 V supply with a shared GND |
 | Gateway prints `imu read failed` | An MPU6050 wire is loose. The box keeps working, but theft detection is off until you fix the wire |
+| Box locks while the lid is still open | The light sensor read dark for 3 s, for example under a shadow. Keep the room bright, or raise `LID_CLOSED_SECONDS` (default 3) before you start the gateway. It must be longer than the time between the ESP32's lid readings |
+| Box never locks after a delivery | The light sensor still sees light with the lid closed. Cover light leaks and the boards' LEDs inside the box |
