@@ -74,6 +74,11 @@ class Vision:
 
 
 @dataclass(frozen=True)
+class Face:
+    match: bool
+
+
+@dataclass(frozen=True)
 class Owner:
     approve: bool
 
@@ -83,7 +88,7 @@ class Tick:
     pass
 
 
-Input = Slot | Fill | Lid | Motion | Vision | Owner | Tick
+Input = Slot | Fill | Lid | Motion | Vision | Face | Owner | Tick
 
 
 @dataclass(frozen=True)
@@ -100,7 +105,7 @@ class Command:
 class Event:
     name: Literal[
         "unlocked", "locked", "denied_no_match", "denied_full", "theft_alarm", "vision_timeout",
-        "approval_requested", "denied_by_owner", "approval_timeout",
+        "approval_requested", "denied_by_owner", "approval_timeout", "owner_unlocked", "face_denied",
     ]
 
 
@@ -139,6 +144,13 @@ def step(m: Machine, event: Input, now: float, cfg: Config) -> tuple[Machine, li
             return (
                 replace(m, state=Unlocked(now, lid_opened=False)),
                 [Command("unlock"), Event("unlocked")],
+            )
+        case Face(match=matched) if isinstance(state, Idle):
+            if not matched:
+                return m, [Event("face_denied")]
+            return (
+                replace(m, state=Unlocked(now, lid_opened=False)),
+                [Command("unlock"), Event("owner_unlocked")],
             )
         case Owner(approve=approved) if isinstance(state, AwaitingApproval):
             if not approved:

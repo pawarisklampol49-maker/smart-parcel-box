@@ -10,7 +10,7 @@ import sys
 import time
 
 from logic import (
-    Approval, Capture, Command, Config, Event, Fill, Lid, Machine, Motion, Owner, Slot, Tick, Vision,
+    Approval, Capture, Command, Config, Event, Face, Fill, Lid, Machine, Motion, Owner, Slot, Tick, Vision,
     is_alarm, step, tilt_deg,
 )
 
@@ -121,7 +121,7 @@ def run_gateway(camera_spec, cfg):
     inbox = queue.Queue()
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
     client.on_connect = lambda c, u, f, rc, p: c.subscribe(
-        [("parcelbox/vision/result", 1), ("parcelbox/cmd/approve", 1), ("parcelbox/node/fill", 0),
+        [("parcelbox/vision/result", 1), ("parcelbox/vision/face", 1), ("parcelbox/cmd/approve", 1), ("parcelbox/node/fill", 0),
          ("parcelbox/node/lid", 0), ("parcelbox/node/slot", 0)]
     )
     client.on_message = lambda c, u, msg: inbox.put((msg.topic, msg.payload))
@@ -196,6 +196,8 @@ def run_gateway(camera_spec, cfg):
                     vision = Vision(bool(data["match"]), data.get("ocr_text", ""))
                     last_label.update(ocr_text=vision.text, caption=data.get("caption", ""))
                     return vision
+                case "parcelbox/vision/face":
+                    return Face(bool(data["match"]))
                 case "parcelbox/node/fill":
                     return Fill(float(data["fill_pct"]))
                 case "parcelbox/node/lid":

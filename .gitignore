@@ -5,3 +5,5 @@ __pycache__/
 vision/captures/
 eval/out/
 firmware/sensor_node/config.h
+vision/models/
+vision/owner_faces/

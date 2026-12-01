@@ -1,5 +1,5 @@
 from logic import (
-    Approval, AwaitingApproval, AwaitingVision, Capture, Command, Config, Event, Fill, Idle, Lid, Machine, Motion,
+    Approval, AwaitingApproval, AwaitingVision, Capture, Command, Config, Event, Face, Fill, Idle, Lid, Machine, Motion,
     Owner, Slot, Tick, Unlocked, Vision, is_alarm, step, tilt_deg,
 )
 
@@ -245,3 +245,43 @@ def test_late_vision_while_asking_is_ignored():
     m, actions = feed(asking(), (3, Vision(True)))
     assert actions == []
     assert isinstance(m.state, AwaitingApproval)
+
+
+def test_owner_face_in_idle_unlocks():
+    m, actions = feed(Machine(), (1, Face(True)))
+    assert actions == [Command("unlock"), Event("owner_unlocked")]
+    assert m.state == Unlocked(since=1, lid_opened=False)
+
+
+def test_owner_unlock_relocks_after_lid_opened_and_held_closed():
+    m, _ = feed(Machine(), (1, Face(True)))
+    m, actions = feed(m, (2, Lid(True)), (5, Lid(False)), (7.9, Tick()))
+    assert actions == []
+    _, actions = feed(m, (8, Tick()))
+    assert actions == [Command("lock"), Event("locked")]
+
+
+def test_owner_unlock_relocks_if_lid_never_opened():
+    m, _ = feed(Machine(), (1, Face(True)))
+    _, actions = feed(m, (31, Tick()))
+    assert actions == [Command("lock"), Event("locked")]
+
+
+def test_other_face_in_idle_is_denied_and_stays_locked():
+    m, actions = feed(Machine(), (1, Face(False)))
+    assert actions == [Event("face_denied")]
+    assert isinstance(m.state, Idle)
+
+
+def test_face_result_during_delivery_is_ignored():
+    for state in (awaiting(), asking()):
+        for matched in (True, False):
+            m, actions = feed(state, (3, Face(matched)))
+            assert actions == []
+            assert m.state == state.state
+
+
+def test_face_result_while_unlocked_is_ignored():
+    m, actions = feed(unlocked(), (3, Face(True)), (4, Face(False)))
+    assert actions == []
+    assert m.state == Unlocked(since=2, lid_opened=False)
