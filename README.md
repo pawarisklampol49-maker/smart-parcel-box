@@ -18,6 +18,7 @@ The MQTT topic contract is in [issue #1](https://github.com/pawarisklampol49-mak
 ## Run it
 
 Follow [docs/MANUAL-STEPS.md](docs/MANUAL-STEPS.md). It covers wiring, flashing, setup, testing, evaluation, and the demo.
+To start the whole system, first time or every time, follow [SETUP.md](SETUP.md).
 To see the dashboard without hardware:
 
 ```sh
