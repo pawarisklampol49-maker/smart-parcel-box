@@ -14,6 +14,7 @@ Objectives:
 2. Accept a delivery with no app or code for the courier. The box reads the label.
 3. Show the owner live and past box data: lock, lid, fill level, temperature, and every delivery photo.
 4. Let the owner approve, from a phone, a parcel for a name that is not on the allow list.
+5. Let the owner open the box with a selfie (face recognition), with no key or code.
 
 SDGs:
 
@@ -35,6 +36,8 @@ Explanation:
 - On the server, **Telegraf** copies the readings into **InfluxDB**, and **Grafana** shows them.
 - The **vision service** reads each photo with EasyOCR and asks Gemini for a caption.
 - The **phone app** is a web page that Mosquitto serves on port 9001. It shows live status and asks the owner about a label with an unknown name.
+- The **Android app** gives the same alerts as real notifications with **Allow** and **Deny**, and an **Open my box** button for face unlock.
+- The **face service** on the laptop checks the owner's selfie with OpenCV's pretrained YuNet and SFace models.
 
 Discussion:
 
@@ -54,6 +57,7 @@ Discussion:
 | Free space | Ultrasonic | Fill gauge. The box refuses parcels above 85 % |
 | Temperature | KY-013 | Temperature chart |
 | Owner's tap | Phone app (Open box / Keep locked) | Servo unlocks for a name not on the allow list |
+| Owner's selfie | Phone camera + YuNet and SFace face models | Servo unlocks for the owner |
 | Delivery photo | Camera + Gemini | Caption in the dashboard table |
 
 ## 14.4 Strengths and limitations
@@ -66,6 +70,8 @@ Strengths:
 - It keeps working without the internet. Only the Gemini caption needs it.
 - The dashboard keeps the full history of every reading and every decision.
 - A parcel for a name not on the allow list doesn't simply fail. The owner can let it in from the phone.
+- The owner opens the box with a selfie. No key, code or label is needed.
+- Face recognition only compares against the owner's own photos. Couriers' faces are never recognized or stored.
 
 Limitations:
 
@@ -78,6 +84,7 @@ Limitations:
 - The server laptop must stay on.
 - The phone app has no login. Anyone on the same Wi-Fi could open it and approve a parcel.
 - For an unknown name, the courier waits up to 60 s for the owner's answer.
+- Face unlock has no liveness check, so a printed photo of the owner could fool it. It was tested on sample portraits, not on many real selfies.
 
 ## 14.5 Comparison with commercial products
 
@@ -134,6 +141,8 @@ The vision service saves every photo in `vision/captures/`. Show 2 or 3 of them.
 EasyOCR is a pretrained deep-learning text reader. It reads Thai and English text on the shipping label.
 The service removes spaces, changes the text to upper case, and checks if it contains a name from the allow list (`OWNER_KEYWORDS`).
 
+A second pretrained pair, OpenCV's YuNet (face detection) and SFace (face recognition), checks the owner's selfie for face unlock. It compares the selfie with the owner's enrolled photos, and a cosine similarity of 0.363 or more counts as a match. On sample portraits, another photo of the same person scored 0.77 and different people scored 0.08 to 0.24.
+
 ## 7.2 AI service
 
 Google Gemini (`gemini-2.5-flash`) gets the same photo. It returns a one-sentence caption and whether the photo shows a parcel.
@@ -144,6 +153,7 @@ The caption appears in the dashboard's vision table, so the owner knows what was
 - If the OCR text contains a name from the allow list and the box is below 85 % full, the gateway sends `unlock` to the servo.
 - If the text names someone else, the box stays locked and the gateway asks the owner on the phone app, with the photo. **Open box** unlocks it. **Keep locked**, or no answer within 60 s, keeps it locked (`denied_by_owner` or `approval_timeout`).
 - If the photo has no readable text, the box stays locked, and the dashboard shows `denied_no_match`.
+- If the owner's selfie matches the enrolled face, the gateway unlocks the box (`owner_unlocked`). Otherwise the box stays locked (`face_denied`).
 - Every result is stored in InfluxDB and shown on the dashboard.
 
 ## 9.1 Quantitative evaluation
@@ -182,12 +192,14 @@ For each failure, say why it failed, for example blur, glare, a small font, or a
 | `parcelbox/gw/slot` | Pi, from the node | Object at the slot, forwarded |
 | `parcelbox/gw/motion` | Pi, MPU6050 | Acceleration, tilt, theft alarm |
 | `parcelbox/gw/snapshot` | Pi, camera | JPEG photo for the vision service |
-| `parcelbox/gw/event` | Pi, state machine | Decisions: unlocked, locked, denied, approval requested, theft alarm |
+| `parcelbox/gw/event` | Pi, state machine | Decisions: unlocked, locked, denied, approval requested, owner unlocked, theft alarm |
 | `parcelbox/gw/approval` | Pi, state machine | A delivery waiting for the owner: photo, OCR text and countdown. Retained, so a phone that opens late still sees it |
 | `parcelbox/cmd/approve` | Phone app | The owner's answer: `approve` or `deny` |
+| `parcelbox/owner/face` | Android app | The owner's selfie (JPEG) for face unlock |
+| `parcelbox/vision/face` | Face service | Face result: match, score and faces found |
 | `parcelbox/vision/result` | Vision service | OCR text, owner match, Gemini caption, timings |
 
-AI in the system: EasyOCR and Gemini run in the vision service, which subscribes to `parcelbox/gw/snapshot` and publishes `parcelbox/vision/result`.
+AI in the system: EasyOCR and Gemini run in the vision service, which subscribes to `parcelbox/gw/snapshot` and publishes `parcelbox/vision/result`. The face service runs YuNet and SFace on `parcelbox/owner/face` and publishes `parcelbox/vision/face`.
 
 ## 11. Server
 
@@ -215,3 +227,4 @@ Grafana refreshes every 5 seconds.
 - **History.** Temperature, fill level, and tilt charts, plus a lid, slot and lock timeline. Use the time picker to look back hours or days.
 - **Tables.** The last 50 vision results (OCR text, match, Gemini caption, timings) and the last 50 events.
 - **Phone app.** `http://LAPTOP_IP:9001` shows the same live status on the owner's phone, and the approval card when a delivery waits.
+- **Android app.** Real notifications for unknown names with **Allow** and **Deny**, plus face unlock.

@@ -95,6 +95,22 @@ The broker also serves a small web app for the owner's phone. Connect the phone 
 
 It shows the lock, lid, fill level, temperature and theft alarm, and the latest events. When a label has readable text but no name from the allow list (`OWNER_KEYWORDS`, section 4), the box stays locked and the app shows the photo with **Open box** and **Keep locked**. You have 60 seconds. **Open box** unlocks the box. **Keep locked**, or no answer, keeps it locked. To change the 60 seconds, set `APPROVAL_TIMEOUT` on the Pi before you start the gateway.
 
+### Android app (APK)
+
+The Android app does the same job with real notifications, so it alerts you even when the phone is in your pocket. It also adds face unlock (section 4).
+
+1. Build it on C's laptop. It needs the Android SDK in `~/Android/Sdk` and Java. The first build downloads the MQTT library.
+
+   ```sh
+   bash android/build.sh          # makes android/build/parcelbox.apk
+   ```
+
+2. Copy `android/build/parcelbox.apk` to the phone (USB cable, or send it to yourself in a chat app) and open it. Allow **Install unknown apps** when Android asks.
+3. Open **Parcel Box**, type `LAPTOP_IP`, tap **Start listening**, and allow notifications. A quiet "listening" notification stays while it runs.
+4. When a label names someone who is not on the allow list, the phone shows the photo with **Allow** and **Deny**. **Open my box** takes a selfie for face unlock.
+
+If alerts stop when the screen is off, set the app's battery use to **Unrestricted** in Android settings.
+
 ## 4. Gemini key + vision service (on C's laptop)
 
 1. Go to **https://aistudio.google.com/apikey** and create an API key. Never put the key in git.
@@ -123,6 +139,20 @@ It shows the lock, lid, fill level, temperature and theft alarm, and the latest 
    The first start downloads the OCR models (~100 MB). Wait for `connected, waiting for snapshots`.
 
    If you see `gemini failed: 404`, the model name changed. Copy the current "Flash" model name from AI Studio and run `export GEMINI_MODEL=<that name>`.
+
+### Face unlock (owner)
+
+The owner can open the box with a selfie from the Android app. The laptop checks it with OpenCV's pretrained face models: YuNet finds the face, and SFace compares it with the owner's photos. Only the owner's own photos are stored, in `vision/owner_faces/`, which git ignores. The selfies being checked are never saved.
+
+1. Enroll once. In the vision venv, run:
+
+   ```sh
+   python vision/face_service.py --enroll 5
+   ```
+
+   The first start downloads the two models (about 38 MB). Tap **Open my box** in the Android app 5 times, facing the camera in normal light. The terminal prints `enrolled, 4 left` and so on. The box does not open while you enroll.
+2. After the fifth photo it starts checking faces by itself. Next time, start it without `--enroll`: `python vision/face_service.py`. Keep it running in its own terminal next to `vision_service.py`.
+3. A score of 0.363 or more counts as a match. To make it stricter, set `OWNER_FACE_THRESHOLD`, for example `export OWNER_FACE_THRESHOLD=0.45`.
 
 ## 5. ESP32 Sensor Node (temperature, fill level, servo lock)
 
@@ -276,6 +306,7 @@ Then go through this list:
 5. **No lid opened:** unlock with a right label but don't open the lid. It relocks after 30 s.
 6. **Box full:** put enough in that fill goes above 85 %, then try a right label again. Events shows `denied_full`.
 7. **Theft:** tilt or lift the box. Theft alarm turns red, and Events shows `theft_alarm`.
+8. **Owner face unlock:** in the Android app tap **Open my box** and take a selfie. The box unlocks, and Events shows `owner_unlocked`. Someone else's selfie gives `face_denied`.
 
 If a step fails, see **Troubleshooting** at the bottom.
 
@@ -314,6 +345,7 @@ If a step fails, see **Troubleshooting** at the bottom.
 | 5 (actuator) | Photo of the servo latch, locked and unlocked |
 | 6 (camera) | A capture from `vision/captures/` |
 | 7.1 / 7.2 | Vision service terminal showing OCR text + Gemini caption |
+| 7.1 (face) | The face service terminal with a match score, and the Android app showing **Face matched, box unlocked** |
 | 8 | The phone app asking about an unknown name, and Dashboard Events showing `approval_requested`, then `unlocked` or `denied_by_owner` |
 | 9.1 / 9.2 | The metric table + a few success/failure photos from `eval/out/` |
 | 10 (MQTT) | **MQTT Explorer** app (mqtt-explorer.com) connected to `LAPTOP_IP:1883`, showing the `parcelbox/...` topics |
@@ -327,7 +359,7 @@ If a step fails, see **Troubleshooting** at the bottom.
 |---|---|
 | 0:00–0:30 | Problem (stolen / lost parcels) and what the box does |
 | 0:30–1:30 | Hardware tour: each sensor, which board it's on (Sensor Node vs Gateway), the I2C MPU6050, the servo lock |
-| 1:30–2:45 | Live demo: steps 1, 2, 3, 4 and 7 of section 8, with the dashboard and the phone app visible |
+| 1:30–2:45 | Live demo: steps 1, 2, 3, 4, 7 and 8 of section 8, with the dashboard and the phone visible |
 | 2:45–3:45 | System: MQTT Explorer topics → InfluxDB → Grafana live + history |
 | 3:45–4:30 | Vision: OCR text + Gemini caption, then the evaluation numbers and success/fail cases |
 | 4:30–5:00 | Strengths, limitations, wrap-up |
@@ -353,6 +385,8 @@ Copy the text from [`slides-content.md`](slides-content.md) into the course temp
 | Box never locks after a delivery | The KY-018 still sees light with the lid closed. Cover light leaks and the boards' LEDs inside the box |
 | Phone app says `reconnecting` | The phone must be on the hotspot. Open `http://LAPTOP_IP:9001`, allow port 9001 in the firewall (section 2), and check the server is running |
 | Phone app never asks | It asks only when OCR read some text but no allowed name. Check the OCR text in the vision terminal |
+| Face never matches | Delete `vision/owner_faces/` and enroll again in the light you'll use. Check the score in the face service terminal. A slightly lower `OWNER_FACE_THRESHOLD` (0.33) helps, but lets look-alikes in more easily |
+| No alert on the phone | Allow notifications for Parcel Box, keep **Start listening** on, and set its battery use to **Unrestricted** |
 | Box never unlocks | Check the vision terminal: is the owner name in the OCR text, and is `OWNER_KEYWORDS` set? |
 | OCR text is garbage | Better light, camera closer, bigger/bolder label text |
 | `gemini failed: 429` | Free-tier rate limit. Wait a minute. The lock still works without Gemini |

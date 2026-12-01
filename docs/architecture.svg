@@ -44,7 +44,7 @@
   <text x="60" y="660" class="m">     cmd/lock, gw/approval</text>
   <text x="60" y="690" class="m">sub  vision/result, cmd/approve,</text>
   <text x="60" y="710" class="m">     node/fill, node/lid,</text>
-  <text x="60" y="730" class="m">     node/slot</text>
+  <text x="60" y="730" class="m">     node/slot, vision/face</text>
 
   <rect x="470" y="70" width="810" height="590" rx="14" fill="none" stroke="#a0aec0" stroke-dasharray="8 6"/>
   <text x="490" y="97" class="g">Server laptop (Docker + Python)</text>
@@ -92,10 +92,20 @@
   <line x1="1090" y1="640" x2="1090" y2="700" class="w" marker-start="url(#a)" marker-end="url(#a)"/>
   <text x="1100" y="675" class="n">HTTPS</text>
 
-  <rect x="520" y="690" width="300" height="85" rx="22" fill="#fff7ed" stroke="#c05621" stroke-width="2" stroke-dasharray="6 4"/>
-  <text x="535" y="720" class="t">Phone app (owner)</text>
-  <text x="535" y="745" class="s">approve or deny unknown names</text>
-  <text x="535" y="766" class="m">sub gw/approval  pub cmd/approve</text>
+  <rect x="520" y="690" width="300" height="100" rx="22" fill="#fff7ed" stroke="#c05621" stroke-width="2" stroke-dasharray="6 4"/>
+  <text x="535" y="718" class="t">Phone apps (web, Android)</text>
+  <text x="535" y="741" class="s">approve unknown names, face unlock</text>
+  <text x="535" y="761" class="m">pub cmd/approve, owner/face</text>
+  <text x="535" y="779" class="m">sub gw/approval, vision/face</text>
   <line x1="650" y1="690" x2="650" y2="480" class="w" marker-start="url(#a)" marker-end="url(#a)"/>
-  <text x="660" y="590" class="n">WebSocket :9001</text>
+  <text x="660" y="590" class="n">MQTT (web :9001, Android :1883)</text>
+
+  <rect x="520" y="130" width="280" height="120" rx="10" fill="#fdf2f8" stroke="#b83280" stroke-width="2"/>
+  <text x="535" y="160" class="t">Face service (Python)</text>
+  <text x="535" y="186" class="s">OpenCV YuNet + SFace</text>
+  <text x="535" y="208" class="s">owner selfie match</text>
+  <line x1="535" y1="220" x2="785" y2="220" stroke="#f0b5d4"/>
+  <text x="535" y="240" class="m">sub owner/face  pub vision/face</text>
+  <line x1="650" y1="360" x2="650" y2="250" class="w" marker-start="url(#a)" marker-end="url(#a)"/>
+  <text x="660" y="310" class="n">MQTT</text>
 </svg>
