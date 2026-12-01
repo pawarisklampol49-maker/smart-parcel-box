@@ -41,6 +41,11 @@ public class MqttService extends Service implements MqttCallbackExtended {
     private static final String T_APPROVAL = "parcelbox/gw/approval";
     private static final String T_APPROVE_CMD = "parcelbox/cmd/approve";
     private static final String T_LOCK = "parcelbox/node/lock";
+    private static final String T_LID = "parcelbox/node/lid";
+    private static final String T_FILL = "parcelbox/node/fill";
+    private static final String T_ENV = "parcelbox/node/env";
+    private static final String T_MOTION = "parcelbox/gw/motion";
+    private static final String T_EVENT = "parcelbox/gw/event";
     private static final String T_FACE_OUT = "parcelbox/vision/face";
 
     private static final String CH_LISTEN = "listen";
@@ -164,7 +169,9 @@ public class MqttService extends Service implements MqttCallbackExtended {
         State.status = "Connected";
         State.changed();
         try {
-            State.client.subscribe(new String[] {T_APPROVAL, T_LOCK, T_FACE_OUT}, new int[] {1, 1, 1});
+            State.client.subscribe(
+                    new String[] {T_APPROVAL, T_LOCK, T_FACE_OUT, T_LID, T_FILL, T_ENV, T_MOTION, T_EVENT},
+                    new int[] {1, 1, 1, 1, 1, 1, 1, 1});
         } catch (MqttException e) {
             State.status = "Subscribe failed";
             State.changed();
@@ -195,6 +202,22 @@ public class MqttService extends Service implements MqttCallbackExtended {
             case T_LOCK:
                 State.locked = o.optInt("locked", -1);
                 break;
+            case T_LID:
+                State.lid = o.optInt("open", -1);
+                break;
+            case T_FILL:
+                State.fillPct = o.optDouble("fill_pct", Double.NaN);
+                break;
+            case T_ENV:
+                State.tempC = o.optDouble("temp_c", Double.NaN);
+                break;
+            case T_MOTION:
+                State.alarm = o.optInt("alarm", -1);
+                break;
+            case T_EVENT:
+                String name = o.optString("event");
+                if (!name.isEmpty()) State.addEvent(name);
+                break;
             case T_FACE_OUT:
                 State.face = o.optInt("match") == 1 ? "Face matched, box unlocked" : "Face not recognized";
                 break;
@@ -211,7 +234,9 @@ public class MqttService extends Service implements MqttCallbackExtended {
             Bitmap photo = null;
             String b64 = o.optString("photo");
             if (!b64.isEmpty()) photo = Img.decodeUpright(Base64.decode(b64, Base64.DEFAULT), 1024);
-            State.Request r = new State.Request(since, o.optString("ocr_text"), o.optString("caption"), photo);
+            State.Request r = new State.Request(since, o.optString("ocr_text"), o.optString("caption"), photo,
+                    // The Pi clock can be minutes off, so count from when the phone received it.
+                    System.currentTimeMillis() + o.optInt("timeout_s", 30) * 1000L);
             State.request = r;
             State.result = "";
             postAlert(r);
