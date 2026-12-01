@@ -19,9 +19,11 @@ def best_match(embedding, owners, threshold=THRESHOLD):
     if not owners:
         return False, 0.0
     a = np.asarray(embedding, dtype=np.float32).ravel()
-    best = max(
-        float(a @ b) / (np.linalg.norm(a) * np.linalg.norm(b))
-        for b in (np.asarray(o, dtype=np.float32).ravel() for o in owners)
+    best = float(
+        max(
+            float(a @ b) / (np.linalg.norm(a) * np.linalg.norm(b))
+            for b in (np.asarray(o, dtype=np.float32).ravel() for o in owners)
+        )
     )
     return best >= threshold, best
 

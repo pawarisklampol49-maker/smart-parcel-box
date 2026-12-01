@@ -1,3 +1,5 @@
+import json
+
 import numpy as np
 import pytest
 
@@ -14,6 +16,10 @@ def test_same_direction_matches_with_score_one():
 def test_best_of_several_owner_photos_decides():
     matched, score = face.best_match(np.array([0.5, 1.0, 0.0]), OWNER, 0.363)
     assert matched and score == pytest.approx(0.894, abs=1e-3)
+
+
+def test_score_is_a_plain_float_for_json():
+    json.dumps(face.best_match(np.array([1, 0, 0], dtype=np.float32), [np.array([1, 0, 0], dtype=np.float32)]))
 
 
 def test_orthogonal_face_is_rejected():
