@@ -21,16 +21,25 @@ if not owners and not enroll_left:
 print(f"{len(owners)} owner photos loaded, threshold {face.THRESHOLD}", flush=True)
 
 
-def on_message(client, userdata, msg):
+def enroll(jpeg, faces):
     global enroll_left, owners
+    if faces != 1:
+        print(f"not enrolled: {faces} faces in the photo, need exactly 1", flush=True)
+        return
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    (face.OWNER_FACES / f"{stamp}-{enroll_left}.jpg").write_bytes(jpeg)
+    enroll_left -= 1
+    owners = models.load_owner()
+    print(f"enrolled, {enroll_left} left, {len(owners)} owner photos", flush=True)
+
+
+def on_message(client, userdata, msg):
     start = time.monotonic()
     embedding, faces = models.embed(msg.payload)
-    if enroll_left and faces == 1:
-        stamp = time.strftime("%Y%m%d-%H%M%S")
-        (face.OWNER_FACES / f"{stamp}-{enroll_left}.jpg").write_bytes(msg.payload)
-        enroll_left -= 1
-        owners = models.load_owner()
-        print(f"enrolled, {enroll_left} left, {len(owners)} owner photos", flush=True)
+    # Enrolling must not answer: the gateway would unlock for whoever is being enrolled.
+    if enroll_left:
+        enroll(msg.payload, faces)
+        return
     matched, score = face.best_match(embedding, owners) if embedding is not None else (False, 0.0)
     ms = int((time.monotonic() - start) * 1000)
     client.publish(
