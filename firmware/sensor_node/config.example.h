@@ -1,9 +1,9 @@
 #pragma once
 
 // Hotspot name. The ESP32 only joins 2.4 GHz networks.
-#define WIFI_SSID "your-hotspot"
+#define WIFI_SSID "Thunzaa"
 // Hotspot password.
-#define WIFI_PASS "your-password"
+#define WIFI_PASS "tuneiei123"
 // IP address of the laptop that runs Mosquitto, as a string.
 #define LAPTOP_IP "192.168.1.50"
 // Distance in cm from the ultrasonic sensor to the empty box floor.
@@ -21,3 +21,6 @@
 // open; it counts as closed again at half of this. Raise it if a bright room causes
 // false "lid open", lower it if opening the lid is not detected.
 #define LID_ADC_DELTA 600
+// 1 = the KY-032 OUT pin is LOW when a parcel is at the slot (the normal wiring).
+// Set 0 if your module is the other way round (Serial shows slot flip backwards).
+#define SLOT_ACTIVE_LOW 1

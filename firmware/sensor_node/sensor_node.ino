@@ -8,6 +8,8 @@ static const int PIN_KY013 = 34;
 // KY-018 photoresistor (lid light), also ADC1. Power the module from 3V3 so the ADC
 // pin never sees more than 3.3 V.
 static const int PIN_LDR = 32;
+// KY-032 IR slot sensor (digital OUT). Digital reads work on any GPIO.
+static const int PIN_SLOT = 26;
 static const int PIN_TRIG = 5;
 static const int PIN_ECHO = 18;  // behind a 1k/2k divider, the HC-SR04 echo is 5 V
 static const int PIN_SERVO = 13;
@@ -26,6 +28,7 @@ static const char *TOPIC_ENV = "parcelbox/node/env";
 static const char *TOPIC_FILL = "parcelbox/node/fill";
 static const char *TOPIC_LOCK = "parcelbox/node/lock";
 static const char *TOPIC_LID = "parcelbox/node/lid";
+static const char *TOPIC_SLOT = "parcelbox/node/slot";
 static const char *TOPIC_CMD = "parcelbox/cmd/lock";
 
 struct Reading {
@@ -35,6 +38,7 @@ struct Reading {
   float fillPct;
   int lidAdc;    // raw KY-018 light level, 0..4095
   bool lidOpen;  // light differs enough from the closed-box baseline
+  bool slotPresent;  // KY-032 OUT: a parcel is held at the slot
 };
 
 static WiFiClient wifi;
@@ -75,6 +79,12 @@ static bool updateLid(int adc) {
   return lidOpen;
 }
 
+#if SLOT_ACTIVE_LOW
+static bool readSlot() { return digitalRead(PIN_SLOT) == LOW; }   // KY-032: LOW = obstacle
+#else
+static bool readSlot() { return digitalRead(PIN_SLOT) == HIGH; }
+#endif
+
 static float ntcTempC(float mv) {
   if (mv <= 0 || mv >= SUPPLY_MV) return NAN;
 #if KY013_FLIP
@@ -106,6 +116,7 @@ static Reading readSensors() {
   r.fillPct = r.echoOk ? fillPct(r.distanceCm) : 0.0f;
   r.lidAdc = analogRead(PIN_LDR);
   r.lidOpen = updateLid(r.lidAdc);
+  r.slotPresent = readSlot();
   return r;
 }
 
@@ -128,6 +139,12 @@ static void publishLid(const Reading &r) {
   mqtt.publish(TOPIC_LID, msg);
 }
 
+static void publishSlot(const Reading &r) {
+  char msg[32];
+  snprintf(msg, sizeof msg, "{\"present\": %d}", r.slotPresent ? 1 : 0);
+  mqtt.publish(TOPIC_SLOT, msg);
+}
+
 static void publishReading(const Reading &r) {
   char msg[64];
   if (!isnan(r.tempC)) {
@@ -139,11 +156,12 @@ static void publishReading(const Reading &r) {
     mqtt.publish(TOPIC_FILL, msg);
   }
   publishLid(r);
+  publishSlot(r);
   publishLock();
 }
 
 static void printReading(const Reading &r) {
-  Serial.printf("temp %.1f C  lid %s  ", r.tempC, r.lidOpen ? "open" : "closed");
+  Serial.printf("temp %.1f C  lid %s  slot %d  ", r.tempC, r.lidOpen ? "open" : "closed", r.slotPresent);
   if (r.echoOk) Serial.printf("dist %.1f cm  fill %.0f %%\n", r.distanceCm, r.fillPct);
   else Serial.println("dist -- cm  fill -- %");
 }
@@ -196,6 +214,7 @@ void setup() {
   Serial.begin(115200);
   pinMode(PIN_TRIG, OUTPUT);
   pinMode(PIN_ECHO, INPUT);
+  pinMode(PIN_SLOT, INPUT);
 
   ESP32PWM::allocateTimer(0);
   servo.setPeriodHertz(50);
@@ -212,12 +231,13 @@ void setup() {
 void loop() {
   static uint32_t lastReading = -PERIOD_MS;
   static bool lastLidOpen = false;
+  static bool lastSlotPresent = false;
 
   keepConnected();
   mqtt.loop();
 
-  // The lid light is polled every pass, so opening or closing goes out at once
-  // instead of waiting for the next 2 s reading period.
+  // The lid light and the slot sensor are polled every pass, so a change goes out
+  // at once instead of waiting for the next 2 s reading period.
   int adc = analogRead(PIN_LDR);
   bool openNow = updateLid(adc);
   if (openNow != lastLidOpen && mqtt.connected()) {
@@ -227,6 +247,14 @@ void loop() {
     Serial.printf("lid: %s\n", openNow ? "open" : "closed");
     lastLidOpen = openNow;
   }
+  bool slotNow = readSlot();
+  if (slotNow != lastSlotPresent && mqtt.connected()) {
+    char msg[32];
+    snprintf(msg, sizeof msg, "{\"present\": %d}", slotNow ? 1 : 0);
+    mqtt.publish(TOPIC_SLOT, msg);
+    Serial.printf("slot: %s\n", slotNow ? "parcel at slot" : "empty");
+    lastSlotPresent = slotNow;
+  }
 
   if (millis() - lastReading >= PERIOD_MS) {
     lastReading = millis();
@@ -235,6 +263,7 @@ void loop() {
     if (mqtt.connected()) {
       publishReading(r);
       lastLidOpen = r.lidOpen;
+      lastSlotPresent = r.slotPresent;
     }
   }
 }
