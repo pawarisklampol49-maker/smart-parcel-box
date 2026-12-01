@@ -1,9 +1,9 @@
 from logic import (
-    Approval, AwaitingApproval, AwaitingVision, Capture, Command, Config, Event, Face, Fill, Idle, Lid, Machine, Motion,
+    Approval, AwaitingApproval, AwaitingVision, Capture, Command, Config, Event, Face, Idle, Lid, Machine, Motion,
     Owner, Slot, Tick, Unlocked, Vision, is_alarm, step, tilt_deg,
 )
 
-CFG = Config(full_pct=85, relock_seconds=30, vision_timeout=20, lid_closed_seconds=3)
+CFG = Config(relock_seconds=30, vision_timeout=20, lid_closed_seconds=3)
 
 
 def feed(m, *timed_events):
@@ -14,13 +14,13 @@ def feed(m, *timed_events):
     return m, actions
 
 
-def awaiting(fill=0.0):
-    m, _ = feed(Machine(), (0, Fill(fill)), (1, Slot(True)))
+def awaiting():
+    m, _ = feed(Machine(), (1, Slot(True)))
     return m
 
 
-def asking(fill=0.0):
-    m, _ = feed(awaiting(fill), (2, Vision(False, "TO: SOMEONE")))
+def asking():
+    m, _ = feed(awaiting(), (2, Vision(False, "TO: SOMEONE")))
     return m
 
 
@@ -46,8 +46,8 @@ def test_slot_released_and_presented_again_captures_again():
     assert actions == [Event("denied_no_match"), Capture()]
 
 
-def test_match_and_not_full_unlocks():
-    m, actions = feed(awaiting(fill=40), (2, Vision(True)))
+def test_match_unlocks():
+    m, actions = feed(awaiting(), (2, Vision(True)))
     assert actions == [Command("unlock"), Event("unlocked")]
     assert m.state == Unlocked(since=2, lid_opened=False)
 
@@ -56,22 +56,6 @@ def test_no_match_denies_and_stays_locked():
     m, actions = feed(awaiting(), (2, Vision(False)))
     assert actions == [Event("denied_no_match")]
     assert isinstance(m.state, Idle)
-
-
-def test_full_box_denies_even_on_match():
-    m, actions = feed(awaiting(fill=90), (2, Vision(True)))
-    assert actions == [Event("denied_full")]
-    assert isinstance(m.state, Idle)
-
-
-def test_exactly_full_threshold_denies():
-    _, actions = feed(awaiting(fill=85), (2, Vision(True)))
-    assert actions == [Event("denied_full")]
-
-
-def test_fill_update_while_waiting_applies_to_the_decision():
-    _, actions = feed(awaiting(fill=10), (1.5, Fill(95)), (2, Vision(True)))
-    assert actions == [Event("denied_full")]
 
 
 def test_lid_open_then_closed_for_the_hold_locks_on_next_tick():
@@ -208,12 +192,6 @@ def test_owner_approves_then_lid_cycle_relocks():
     assert actions == [Approval(False, "approved"), Command("unlock"), Event("unlocked")]
     _, actions = feed(m, (6, Lid(True)), (7, Lid(False)), (10, Tick()))
     assert actions == [Command("lock"), Event("locked")]
-
-
-def test_owner_approves_when_full_is_denied():
-    m, actions = feed(asking(fill=90), (5, Owner(True)))
-    assert actions == [Approval(False, "full"), Event("denied_full")]
-    assert isinstance(m.state, Idle)
 
 
 def test_owner_denies():
