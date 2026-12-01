@@ -7,7 +7,7 @@ Term project for 2110575 IoT Systems and Digital Solutions (2026/1).
 
 | Part | Folder | Runs on |
 |---|---|---|
-| Sensor Node: temperature, lid light, slot sensor | `firmware/sensor_node` | ESP32 |
+| Sensor Node: temperature, lid light, slot sensor, parcel-inside sensor | `firmware/sensor_node` | ESP32 |
 | Gateway: fill level, tilt (I2C), camera, servo lock, lock state machine | `gateway` | Raspberry Pi |
 | MQTT broker, Telegraf, InfluxDB, Grafana | `server` | Laptop (Docker) |
 | OCR owner match, Gemini caption, evaluation | `vision` | Laptop (Python 3.12) |

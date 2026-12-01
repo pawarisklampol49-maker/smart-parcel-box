@@ -18,4 +18,7 @@
 // 1 = the KY-032 OUT pin is LOW when a parcel is at the slot (the normal wiring).
 // Set 0 if your module is the other way round (Serial shows slot flip backwards).
 #define SLOT_ACTIVE_LOW 1
+// 1 = the KY-033 OUT pin is LOW when a parcel lies on it (the normal wiring).
+// Set 0 if your module is the other way round (Serial shows inside flip backwards).
+#define INSIDE_ACTIVE_LOW 1
 
