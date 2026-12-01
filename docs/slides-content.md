@@ -129,7 +129,7 @@ It publishes `parcelbox/gw/motion`, `parcelbox/gw/lid`, `parcelbox/gw/slot`, `pa
 
 ## 5. Actuator
 
-A servo motor is the lock. It is wired to the Raspberry Pi (signal on GPIO18). At `LOCK_ANGLE` (90° by default) its arm sits under a tab on the lid, so the lid cannot open. At `UNLOCK_ANGLE` (0°) the arm swings clear.
+A servo motor is the lock. It is wired to the Raspberry Pi (signal on GPIO18). At `LOCK_ANGLE` (0° by default) its arm sits under a tab on the lid, so the lid cannot open. At `UNLOCK_ANGLE` (90°) the arm swings clear.
 The gateway moves it directly, with no command over MQTT, and reports the lock state on `parcelbox/node/lock`.
 
 ## 6. Camera

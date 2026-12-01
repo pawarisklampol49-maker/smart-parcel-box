@@ -129,8 +129,8 @@ def read_slot_cm(sensor):
 def open_servo():
     gpiozero = need("gpiozero")
     pin = int(env("SERVO_PIN", 18))
-    lock_angle = int(env("LOCK_ANGLE", 90))
-    unlock_angle = int(env("UNLOCK_ANGLE", 0))
+    lock_angle = int(env("LOCK_ANGLE", 0))
+    unlock_angle = int(env("UNLOCK_ANGLE", 90))
     try:
         servo = gpiozero.AngularServo(
             pin, min_angle=0, max_angle=180, min_pulse_width=0.5 / 1000, max_pulse_width=2.5 / 1000

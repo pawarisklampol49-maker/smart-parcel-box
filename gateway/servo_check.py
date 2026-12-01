@@ -1,7 +1,7 @@
 """Standalone servo test on the Pi, no MQTT needed.
 
     python gateway/servo_check.py sweep        # travel test: 0 -> 180 -> 0 in 10° steps
-    python gateway/servo_check.py              # latch test: 90 <-> 0
+    python gateway/servo_check.py              # latch test: lock 0 <-> unlock 90
     python gateway/servo_check.py 18 100 20    # latch test with a custom pin and angles
 
 Wiring:
@@ -23,11 +23,11 @@ args = sys.argv[1:]
 if args and args[0] == "sweep":
     pin = int(args[1]) if len(args) > 1 else 18
     sweep = True
-    lock_angle, unlock_angle = 90, 0
+    lock_angle, unlock_angle = 0, 90
 else:
     pin = int(args[0]) if args else 18
-    lock_angle = int(args[1]) if len(args) > 1 else 90
-    unlock_angle = int(args[2]) if len(args) > 2 else 0
+    lock_angle = int(args[1]) if len(args) > 1 else 0
+    unlock_angle = int(args[2]) if len(args) > 2 else 90
     sweep = False
 
 # SG90 travel is 500-2400 us, wider than gpiozero's 1000-2000 us default.

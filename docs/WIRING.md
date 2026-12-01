@@ -114,7 +114,7 @@ The MPU6050 connects with 4 female–female jumpers **directly to the header** (
   - `check.jpg` saved → open it, the label would be readable at that angle and light
   - to test the HC-SR04 by itself, stop the gateway, run `python gateway/hcsr04_check.py`, and hold your hand about 15 cm in front of the sensor. The distance reads close to 15 cm. `no echo` means the divider or a wire is wrong
   - to tune the photo trigger, run `python gateway/hcsr04_check.py` and read the distance with nothing on the drop zone, then with a parcel on it. Set `SLOT_NEAR_CM` and `SLOT_FAR_CM` between the two readings (defaults 20 and 30), as in `export SLOT_NEAR_CM=20 SLOT_FAR_CM=30` before you start the gateway
-  - to test the servo, stop the gateway and run `python gateway/servo_check.py`. The arm swings between lock (90°) and unlock (0°) every 2 s. Backwards for your latch? Swap the angles, as in `python gateway/servo_check.py 18 0 90`
+  - to test the servo, stop the gateway and run `python gateway/servo_check.py`. The arm swings between lock (0°) and unlock (90°) every 2 s. Backwards for your latch? Swap the angles, as in `python gateway/servo_check.py 18 90 0`
 
 ## 3. How the Pi and ESP32 "connect": they don't — by wire
 
@@ -133,7 +133,7 @@ phone hotspot ── laptop (broker, LAPTOP_IP) ── Raspberry Pi ── ESP32
 
 ## 4. When the box is built (section 7)
 
-- servo glued inside, under the lid edge, with a tab on the lid it catches at 90° (lock). Its wires run to the Pi
+- servo glued inside, under the lid edge, with a tab on the lid it catches at 0° (lock). Its wires run to the Pi
 - KY-018: inside the box near the lid seam, so opening the lid lets light in and closing leaves it dark
 - KY-033: flat on the floor of the parcel side, its two eyes facing up, where a parcel lands. Tape over any small LED on its board, never over the two eyes at its tip
 - camera: on a post outside the front wall, looking down at the drop zone, good light (OCR fails in the dark)
@@ -153,7 +153,7 @@ phone hotspot ── laptop (broker, LAPTOP_IP) ── Raspberry Pi ── ESP32
 | `lid: open` all the time | a lamp shines into the box, or `LID_ADC_DELTA` too low — raise it in `config.h` |
 | `lid` never goes `open` | the KY-018 sees the same light either way — point it at the lid seam, add light, or set `LID_ADC_BASELINE` to your closed-box ADC count |
 | Parcel inside never says Yes | the parcel must lie on the KY-033 (it sees about 1 cm) and must not be black; check OUT is on GPIO7 and + is on 3V3; turn the KY-033 potentiometer |
-| servo backwards | swap the angles, as in `python gateway/servo_check.py 18 0 90` |
+| servo backwards | swap the angles, as in `python gateway/servo_check.py 18 90 0` |
 | Pi resets on servo move | power the servo from an external 5 V supply, not pin 4; join its − to a Pi GND |
 | dashboard empty | is anything publishing? run the `mosquitto_sub` command above; `docker compose logs telegraf` |
 | Serial Monitor is blank on an S3 board | use the USB port labelled COM or UART, or set Tools → USB CDC On Boot → Enabled and upload again |
