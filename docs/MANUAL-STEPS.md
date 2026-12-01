@@ -239,35 +239,24 @@ At start the gateway calibrates the MPU6050 and the ESP32 calibrates the KY-018,
 
 ## 7. Build the box
 
-<<<<<<< HEAD
-- **Lock.** Glue the servo inside the box, just under the lid edge. With the arm at `LOCK_ANGLE` it should sit under a tab (plastic or cardboard) glued to the lid, so the lid can't lift. At `UNLOCK_ANGLE` it should swing clear.
-- **Lid sensor.** Glue the KY-018 inside the box near the lid seam, so opening the lid lets light in and closing leaves it dark. Its wires go to the ESP32.
-- **Slot sensor.** Mount KY-032 at the outside "drop zone", pointing outward, where a courier holds the parcel label. Its wires run to the ESP32.
-- **Camera.** Mount it looking at the same spot from about 20–30 cm away, with good light. OCR fails in the dark.
-- **Fill level.** Mount the ultrasonic inside, on the top of the box wall, pointing **down** at the floor. Measure the distance from the sensor to the floor in cm, and put it in `BOX_DEPTH_CM` (section 5).
-- **Temperature.** Put KY-013 inside the box.
-- **MPU6050.** Glue it flat to the inside wall or floor of the box, so it moves with the box.
-- **Boards.** Put the ESP32 inside the box. The Pi can sit next to the box, since it carries the camera and MPU6050 wires.
-=======
 The ESP32, the Pi and the sensors go back to the teacher, so **don't glue them**.
-Glue only your own things: the servo, the magnet, the cardboard tab, the camera post and the cardboard wall.
+Glue only your own things: the servo, the cardboard tab, the camera post and the cardboard wall.
 No glue doesn't mean everything goes on the floor. Many parts can sit on the floor of the electronics corner.
 The parts that must be high or outside sit in a cardboard holder that you glue to the box, or under masking tape. Both leave the part clean.
 Don't stick double-sided tape or Velcro on the boards or sensors.
 
 - **Electronics corner.** Glue a cardboard wall across the box, about 8 cm behind the front wall. Both boards, the power banks and the MPU6050 sit on the floor of this front strip, so parcels never land on them. Parcels go in the bigger part behind it.
 - **Lock.** Glue the servo inside the front wall, in the middle, just under the lid edge. With the arm at `LOCK_ANGLE` it should sit under a cardboard tab glued to the lid, so the lid can't lift. At `UNLOCK_ANGLE` it should swing clear.
-- **Lid sensor.** Glue the magnet to the lid. Put the KY-025 in a small cardboard pocket glued to the top of the front wall, or tape it there, right under the magnet, so they almost touch when the lid is closed.
+- **Lid sensor.** Glue a small cardboard pocket to the top of the front wall near the lid seam, and tape the KY-018 into it, so opening the lid lets light in and closing leaves it dark. Its wires go to the ESP32.
 - **Pi and camera.** The camera has to be outside to see the label, and its ribbon is only 20 cm. So the Pi can't lie on the floor itself. Set it on a small cardboard box (about 12 cm tall) at the right end of the electronics corner, with a strip of masking tape so it can't slide. Pass the ribbon through a thin slit near the top of the front wall. Glue a short post to the outside of the front wall so the camera sits about 8 cm above the top edge, looking down. Lay the camera face down on a cardboard tray glued to the post, with a hole for the lens, and hold it with a strip of masking tape. Keep tape off the lens. Don't fold the ribbon sharply.
 - **Drop zone.** Mark a square on the floor in front of the box with tape. The courier puts the parcel there with the label facing up, about 20 cm below the camera. Light the label well. OCR fails in the dark.
-- **Slot sensor.** Tape the KY-032 low on the outside of the front wall (about 6 cm up), pointing at the drop zone. Keep its two LEDs uncovered. Pass its wires through a small hole.
+- **Slot sensor.** Tape the KY-032 low on the outside of the front wall (about 6 cm up), pointing at the drop zone. Keep its two LEDs uncovered. Pass its wires through a small hole; they run to the ESP32.
 - **ESP32.** Lay its breadboard flat on the floor of the electronics corner, left half. If the breadboard is borrowed too, don't peel off its sticky back. The ultrasonic wires need about 22 cm to reach it, so join two jumpers and wrap the joint in tape.
 - **Fill level.** Cut two holes in a cardboard strip, so the ultrasonic's two round sensors push through and hold. Glue the strip to the top of the cardboard wall on the parcel side, pointing **down**. Measure the distance from the sensor to the floor in cm, and put it in `BOX_DEPTH_CM` (section 5).
 - **Temperature.** Tape the KY-013 low on the cardboard wall, on the parcel side. The boards and power banks warm up the electronics corner.
 - **MPU6050.** Lay it flat on the floor of the electronics corner and put masking tape over both ends, so it can't slide and moves with the box.
 - **Power.** A USB power bank on the corner floor can power the ESP32. The Pi needs a strong supply. Use its own charger through a small hole if you can, because a weak power bank makes it restart.
 - **Wires.** Each sensor connects only to its own board. Tape the wires flat to the walls, and wrap each jumper joint in tape so it can't slip off.
->>>>>>> origin/main
 
 ## 8. Full system test (this is also the video demo)
 
