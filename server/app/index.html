@@ -54,7 +54,6 @@ button:disabled { opacity: 0.4; cursor: default; }
 #result { font-size: 1.2rem; font-weight: 700; text-align: center; }
 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .grid div { background: var(--bg); border-radius: 10px; padding: 8px 10px; }
-.grid div:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .grid b { display: block; font-size: 1.15rem; }
 .grid span { font-size: 0.8rem; color: var(--muted); }
 .alarm { color: var(--bad); }
@@ -88,6 +87,7 @@ li time { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
     <div class="grid">
       <div><b id="lock">-</b><span>Lock</span></div>
       <div><b id="lid">-</b><span>Lid</span></div>
+      <div><b id="fill">-</b><span>Fill</span></div>
       <div><b id="inside">-</b><span>Parcel inside</span></div>
       <div><b id="temp">-</b><span>Temperature</span></div>
       <div><b id="alarm">-</b><span>Theft alarm</span></div>
@@ -145,6 +145,7 @@ const HANDLERS = {
   },
   'parcelbox/node/lock': (d) => { $('lock').textContent = d.locked ? 'Locked' : 'Unlocked'; },
   'parcelbox/node/lid': (d) => { $('lid').textContent = d.open ? 'Open' : 'Closed'; },
+  'parcelbox/node/fill': (d) => { $('fill').textContent = `${Math.round(d.fill_pct)}%`; },
   'parcelbox/node/inside': (d) => { $('inside').textContent = d.present ? 'Yes' : 'No'; },
   'parcelbox/node/env': (d) => { $('temp').textContent = `${Number(d.temp_c).toFixed(1)} °C`; },
   'parcelbox/gw/motion': (d) => {
