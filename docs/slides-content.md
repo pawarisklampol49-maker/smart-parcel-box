@@ -12,7 +12,7 @@ Objectives:
 
 1. Reduce parcel theft at the door.
 2. Accept a delivery with no app or code for the courier. The box reads the label.
-3. Show the owner live and past box data: lock, lid, fill level, temperature, and every delivery photo.
+3. Show the owner live and past box data: lock, lid, whether a parcel is inside, temperature, and every delivery photo.
 4. Let the owner approve, from a phone, a parcel for a name that is not on the allow list.
 5. Let the owner open the box with a selfie (face recognition), with no key or code.
 
@@ -30,8 +30,8 @@ Use the diagram [`architecture.png`](architecture.png).
 
 Explanation:
 
-- The **Sensor Node** (ESP32) is inside the box. It reads the temperature (KY-013), the lid light (KY-018) and the slot sensor (KY-032), and it drives the servo lock.
-- The **Gateway** (Raspberry Pi) reads the fill level (HC-SR04 ultrasonic), the tilt sensor (MPU6050 over I2C) and the camera. It receives the lid and slot states from the Sensor Node and runs the lock state machine.
+- The **Sensor Node** (ESP32-S3) is inside the box. It reads the temperature (KY-013), the lid light (KY-018) and the parcel-inside sensor (KY-033 IR, on the floor). It moves nothing.
+- The **Gateway** (Raspberry Pi) reads the HC-SR04 ultrasonic low on the front wall, the tilt sensor (MPU6050 over I2C) and the camera above the drop zone. A parcel laid on the drop zone triggers the photo. It drives the servo lock, receives the lid state from the Sensor Node and runs the lock state machine.
 - Both boards talk only through the **MQTT broker** (Mosquitto) on the server laptop.
 - On the server, **Telegraf** copies the readings into **InfluxDB**, and **Grafana** shows them.
 - The **vision service** reads each photo with EasyOCR and asks Gemini for a caption.
@@ -43,18 +43,18 @@ Discussion:
 
 - MQTT decouples the parts. Each board works on its own, and you can restart the server without reflashing anything.
 - The vision service runs on the laptop, not on the Pi. EasyOCR needs PyTorch, which is too slow on a Pi.
-- Only the gateway decides when to lock or unlock. One decision maker means two parts can never send opposite commands. The phone app only answers the gateway's question. It never moves the servo itself.
+- Only the gateway decides when to lock or unlock, and it moves the servo itself. No lock command crosses the network, so two parts can never send opposite commands. The phone app only answers the gateway's question.
 - The unlock decision uses OCR only. If the internet or Gemini is down, the box still works.
 
 ## 14.3 Input and output
 
 | Input | Sensor or source | Output it drives |
 |---|---|---|
-| Parcel at the slot | KY-032 IR | Camera takes a photo |
+| Parcel on the drop zone | HC-SR04 ultrasonic, within about 20 cm | Camera takes a photo |
 | Label text | Camera + EasyOCR | Servo unlocks if the label names the owner |
 | Lid closed again | KY-018 light sensor, dark for 3 s | Servo locks |
 | Box tilted or lifted | MPU6050 (I2C) | `theft_alarm` event on the dashboard |
-| Free space | Ultrasonic | Fill gauge. The box refuses parcels above 85 % |
+| Parcel inside the box | KY-033 IR on the floor | **Parcel inside** Yes or No on the dashboard and both phone apps |
 | Temperature | KY-013 | Temperature chart |
 | Owner's tap | Phone app (Open box / Keep locked) | Servo unlocks for a name not on the allow list |
 | Owner's selfie | Phone camera + YuNet and SFace face models | Servo unlocks for the owner |
@@ -78,7 +78,8 @@ Limitations:
 - Anyone with a fake label that shows the owner's name can open the box.
 - OCR needs good light and a readable label. Accuracy on our test set was `<accuracy>` (section 9.1).
 - One photo takes about 5 s to read on a laptop CPU.
-- KY-032 sees any object, not only a parcel. MPU6050 cannot tell a theft from a bump.
+- The ultrasonic sees any object within range, not only a parcel, so a bag or a foot on the drop zone also takes a photo. MPU6050 cannot tell a theft from a bump.
+- The KY-033 sees only what is within about 1 cm, and black surfaces do not reflect its infrared. A black parcel, or one that lands beside the sensor, reads as no parcel.
 - The KY-018 can mistake a shadow over the open lid for a closed lid, so the gateway waits 3 s of darkness before it locks. In a dark room, an open lid looks closed.
 - MQTT has no password or encryption. This setup is for a demo on a private network only.
 - The server laptop must stay on.
@@ -94,7 +95,7 @@ Limitations:
 | Checks who the parcel is for | Yes, OCR on the label, and the owner approves unknown names from a phone | No | Yes, through the courier's system | No |
 | Courier needs an app or code | No | No | Yes | No |
 | Detects theft of the box | Yes, tilt and lift | No | Fixed in place | Records video only |
-| Fill level and temperature | Yes | No | No | No |
+| Parcel-inside and temperature readings | Yes | No | No | No |
 | Cost | Parts we already own | Bought product | Free to use, but you travel to the locker | Bought product + subscription |
 
 The product columns come from general product descriptions. Check each product's current web page before you present, and correct any row that changed.
@@ -103,11 +104,11 @@ The product columns come from general product descriptions. Check each product's
 
 | Sensor | What it measures | Board |
 |---|---|---|
-| HC-SR04 ultrasonic | Distance to the parcels, which gives the fill level | Gateway |
+| HC-SR04 ultrasonic | Distance to an object on the drop zone. A parcel within about 20 cm triggers the photo | Gateway |
 | KY-013 | Temperature inside the box (analog NTC) | Sensor Node |
 | MPU6050 | Acceleration. Gives tilt and lift (I2C) | Gateway |
 | KY-018 | Light level. Lid open lets light in, closed leaves it dark | Sensor Node |
-| KY-032 | Object in front of the slot (infrared) | Sensor Node |
+| KY-033 | Infrared reflection from the box floor. Says whether a parcel is inside | Sensor Node |
 | Camera | Photo of the parcel label | Gateway |
 
 ## 2. I2C
@@ -118,22 +119,22 @@ Code snapshot: the `read_accel` function in `gateway/gateway.py`.
 
 ## 3. Sensor Node platform
 
-The ESP32 reads three sensors (KY-013, the KY-018 lid light and the KY-032 slot sensor) every 2 s and publishes them to `parcelbox/node/env`, `parcelbox/node/lid` and `parcelbox/node/slot`.
-It also owns the servo and reports the lock state on `parcelbox/node/lock`.
+The ESP32-S3 reads three sensors (KY-013, the KY-018 lid light and the KY-033 parcel-inside sensor) and publishes them to `parcelbox/node/env`, `parcelbox/node/lid` and `parcelbox/node/inside`. It publishes every 2 s, and the lid and parcel-inside states also at once when they change.
+It only reads sensors. It moves nothing and subscribes to no topic.
 
 ## 4. Gateway platform
 
-The Raspberry Pi reads the MPU6050, the HC-SR04 and the camera, and receives the lid and slot states from the ESP32.
-It publishes `parcelbox/node/fill`, `parcelbox/gw/motion`, `parcelbox/gw/lid`, `parcelbox/gw/slot` and `parcelbox/gw/snapshot`. It decides when the box unlocks and locks.
+The Raspberry Pi reads the MPU6050, the HC-SR04 at the drop zone and the camera, and receives the lid state from the ESP32.
+It publishes `parcelbox/gw/motion`, `parcelbox/gw/lid`, `parcelbox/gw/slot` and `parcelbox/gw/snapshot`. It decides when the box unlocks and locks, moves the servo itself, and reports the lock state on `parcelbox/node/lock`.
 
 ## 5. Actuator
 
-A servo motor is the lock. At `LOCK_ANGLE` its arm sits under a tab on the lid, so the lid cannot open. At `UNLOCK_ANGLE` the arm swings clear.
-It moves only when the gateway sends `lock` or `unlock` on `parcelbox/cmd/lock`.
+A servo motor is the lock. It is wired to the Raspberry Pi (signal on GPIO18). At 90° its arm sits under a tab on the lid, so the lid cannot open. At 0° the arm swings clear.
+The gateway moves it directly, with no command over MQTT, and reports the lock state on `parcelbox/node/lock`.
 
 ## 6. Camera
 
-When KY-032 sees an object at the slot, the gateway takes one photo and publishes the JPEG on `parcelbox/gw/snapshot`.
+The camera looks down at the drop zone in front of the box. The courier lays the parcel there with the label facing up. When the HC-SR04 low on the front wall sees an object newly appear within about 20 cm, the gateway takes one photo and publishes the JPEG on `parcelbox/gw/snapshot`. The next photo needs the drop zone to clear first.
 The vision service saves every photo in `vision/captures/`. Show 2 or 3 of them.
 
 ## 7.1 Image processing with a pretrained model
@@ -150,7 +151,7 @@ The caption appears in the dashboard's vision table, so the owner knows what was
 
 ## 8. The image result changes the system
 
-- If the OCR text contains a name from the allow list and the box is below 85 % full, the gateway sends `unlock` to the servo.
+- If the OCR text contains a name from the allow list, the gateway turns the servo to unlock.
 - If the text names someone else, the box stays locked and the gateway asks the owner on the phone app, with the photo. **Open box** unlocks it. **Keep locked**, or no answer within 60 s, keeps it locked (`denied_by_owner` or `approval_timeout`).
 - If the photo has no readable text, the box stays locked, and the dashboard shows `denied_no_match`.
 - If the owner's selfie matches the enrolled face, the gateway unlocks the box (`owner_unlocked`). Otherwise the box stays locked (`face_denied`).
@@ -183,13 +184,11 @@ For each failure, say why it failed, for example blur, glare, a small font, or a
 | Topic | Source | Purpose |
 |---|---|---|
 | `parcelbox/node/env` | ESP32, KY-013 | Temperature inside the box |
-| `parcelbox/node/fill` | Pi, HC-SR04 | Distance and fill level |
-| `parcelbox/node/lock` | ESP32, servo | Actual lock state |
-| `parcelbox/cmd/lock` | Gateway | Command to the servo: `lock` or `unlock` |
+| `parcelbox/node/lock` | Pi, servo | Actual lock state |
 | `parcelbox/node/lid` | ESP32, KY-018 | Lid light level, open or closed |
-| `parcelbox/node/slot` | ESP32, KY-032 | Parcel present at the slot |
+| `parcelbox/node/inside` | ESP32, KY-033 | Parcel inside the box: `present` and `raw`, each 0 or 1 |
 | `parcelbox/gw/lid` | Pi, from the node | Lid open or closed, forwarded |
-| `parcelbox/gw/slot` | Pi, from the node | Object at the slot, forwarded |
+| `parcelbox/gw/slot` | Pi, HC-SR04 | Parcel held at the camera, which triggers the photo |
 | `parcelbox/gw/motion` | Pi, MPU6050 | Acceleration, tilt, theft alarm |
 | `parcelbox/gw/snapshot` | Pi, camera | JPEG photo for the vision service |
 | `parcelbox/gw/event` | Pi, state machine | Decisions: unlocked, locked, denied, approval requested, owner unlocked, theft alarm |
@@ -208,8 +207,8 @@ On-premise. The message queue (Mosquitto), Telegraf, InfluxDB and Grafana run as
 
 ## 12. Time-series database
 
-InfluxDB 2 stores every reading as one measurement, `parcelbox`, with the MQTT topic as a tag. The fields are the JSON values, for example `temp_c`, `fill_pct`, `tilt_deg`, `ocr_text`, and `event`.
-Photos and lock commands are not stored.
+InfluxDB 2 stores every reading as one measurement, `parcelbox`, with the MQTT topic as a tag. The fields are the JSON values, for example `temp_c`, `present`, `tilt_deg`, `ocr_text`, and `event`.
+Photos are not stored.
 Grafana reads the history with Flux queries, for example:
 
 ```flux
@@ -223,8 +222,8 @@ from(bucket: "parcelbox")
 
 Grafana refreshes every 5 seconds.
 
-- **Real-time row.** Temperature now, fill gauge, lock, lid, parcel at the slot, and theft alarm.
-- **History.** Temperature, fill level, and tilt charts, plus a lid, slot and lock timeline. Use the time picker to look back hours or days.
+- **Real-time row.** Temperature, lock, lid, parcel at the slot, parcel inside, and theft alarm.
+- **History.** Temperature and tilt charts, plus a lid, slot, lock and parcel-inside timeline. Use the time picker to look back hours or days.
 - **Tables.** The last 50 vision results (OCR text, match, Gemini caption, timings) and the last 50 events.
-- **Phone app.** `http://LAPTOP_IP:9001` shows the same live status on the owner's phone, and the approval card when a delivery waits.
-- **Android app.** Real notifications for unknown names with **Allow** and **Deny**, plus face unlock.
+- **Phone app.** `http://LAPTOP_IP:9001` shows the same live status on the owner's phone, including **Parcel inside**, and the approval card when a delivery waits.
+- **Android app.** Real notifications for unknown names with **Allow** and **Deny**, face unlock, and status tiles for the lid, parcel inside, temperature and theft alarm.
