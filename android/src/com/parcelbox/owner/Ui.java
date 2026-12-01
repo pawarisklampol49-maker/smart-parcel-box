@@ -14,7 +14,6 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** Sizes, type and drawable factories. Sizes are in dp and sp, the color arguments are R.color ids. */
 final class Ui {
     static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
     static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -44,7 +43,6 @@ final class Ui {
         return t;
     }
 
-    /** An uppercase section label such as STATUS. */
     TextView label(String s) {
         TextView t = text(12, R.color.text2, 600);
         t.setLetterSpacing(0.09f);
@@ -83,7 +81,6 @@ final class Ui {
         return new RippleDrawable(ColorStateList.valueOf(color(R.color.ripple)), content, null);
     }
 
-    /** A tappable surface: label centered, ripple, the given height. */
     TextView button(String label, float height, float radius, float sp, int fill, int textColor, View.OnClickListener l) {
         TextView b = text(sp, textColor, 600);
         b.setText(label);
@@ -94,7 +91,6 @@ final class Ui {
         return b;
     }
 
-    /** A small pill that keeps a 48 dp touch target by drawing inset from its bounds. */
     Drawable pill(int fill, float radius, float insetV) {
         return ripple(new InsetDrawable(round(fill, radius), 0, dp(insetV), 0, dp(insetV)));
     }

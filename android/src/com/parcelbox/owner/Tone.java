@@ -1,6 +1,5 @@
 package com.parcelbox.owner;
 
-/** A meaning shared by tiles, banners, the connection chip and event dots. values-night holds the dark pair. */
 enum Tone {
     OK(R.color.ok, R.color.ok_soft),
     WARN(R.color.warn, R.color.warn_soft),

@@ -248,7 +248,6 @@ public class MainActivity extends Activity implements State.Listener {
         stop.setPadding(ui.dp(14), 0, ui.dp(14), 0);
         stop.setOnClickListener(v -> startService(new Intent(this, MqttService.class).setAction(MqttService.ACTION_STOP)));
         connRow.addView(stop);
-        // The 48 dp Stop target is taller than its pill, so pull the row in to keep the card's 16 dp look.
         LinearLayout.LayoutParams rp = ui.lp(Ui.MATCH, Ui.WRAP, -6);
         rp.bottomMargin = ui.dp(-6);
         card.addView(connRow, rp);
@@ -308,7 +307,6 @@ public class MainActivity extends Activity implements State.Listener {
         listeningTo.setText(prefs.getString(MqttService.PREF_BROKER, ""));
     }
 
-    /** Puts the sections in the order for the current mode. Reordering skips the layout animation. */
     private void arrange(List<View> order) {
         boolean same = root.getChildCount() == order.size();
         for (int i = 0; same && i < order.size(); i++) same = root.getChildAt(i) == order.get(i);

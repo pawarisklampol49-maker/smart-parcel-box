@@ -8,7 +8,6 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** The card that asks the owner to allow or deny a delivery before the deadline. */
 final class DeliveryCard extends LinearLayout {
     interface Answer { void send(String action); }
 
@@ -98,7 +97,6 @@ final class DeliveryCard extends LinearLayout {
         bar.animate().scaleX(0f).setDuration(left).setInterpolator(new LinearInterpolator()).start();
     }
 
-    /** Refreshes the seconds left. The activity calls it once a second while a request waits. */
     void tick() {
         State.Request r = bound;
         if (r == null) return;
@@ -106,7 +104,6 @@ final class DeliveryCard extends LinearLayout {
         pill.setText(left + " s");
     }
 
-    /** Stops the bar. The next bind restarts it from the time left. */
     void stopAnimations() {
         bar.animate().cancel();
         bound = null;

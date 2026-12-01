@@ -3,7 +3,6 @@ package com.parcelbox.owner;
 import java.util.ArrayList;
 import java.util.List;
 
-/** What the hero card says about the box. A null sub means the subtitle depends on more state. */
 enum Hero {
     OFFLINE(0xFF343B4A, 0xFF5C6577, R.drawable.ic_plug, "Not connected", "Start listening to see your box"),
     CONNECTING(0xFF243E9E, 0xFF4C72E6, R.drawable.ic_wifi, "Connecting", null),

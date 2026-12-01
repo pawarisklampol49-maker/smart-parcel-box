@@ -14,7 +14,6 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** The gradient card at the top: it shows the lock state, or why the app cannot know it. */
 final class HeroView extends LinearLayout {
     private static final int FADE_MS = 250;
     private static final ArgbEvaluator ARGB = new ArgbEvaluator();
@@ -110,7 +109,6 @@ final class HeroView extends LinearLayout {
         }
     }
 
-    /** Ends every animation at its final frame. The next bind restarts the pulse if the alarm is still on. */
     void stopAnimations() {
         if (fade.isRunning()) fade.end();
         icon.animate().cancel();

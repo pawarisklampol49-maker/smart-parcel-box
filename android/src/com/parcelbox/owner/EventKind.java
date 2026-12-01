@@ -2,7 +2,6 @@ package com.parcelbox.owner;
 
 import java.util.Locale;
 
-/** Gateway event names (parcelbox/gw/event) with their label and tone. The docs quote these labels. */
 enum EventKind {
     UNLOCKED("Unlocked", Tone.OK),
     LOCKED("Locked", Tone.OK),
@@ -24,7 +23,6 @@ enum EventKind {
         this.tone = tone;
     }
 
-    /** Null for an event name this app version does not know. */
     static EventKind of(String name) {
         try {
             return valueOf(name.toUpperCase(Locale.ROOT));

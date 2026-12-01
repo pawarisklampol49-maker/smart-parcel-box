@@ -8,7 +8,6 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** One STATUS tile: a toned icon dot, the value, and what it measures. */
 final class Tile extends LinearLayout {
     private final Ui ui;
     private final GradientDrawable dot;
