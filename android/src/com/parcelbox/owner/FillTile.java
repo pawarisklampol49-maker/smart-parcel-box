@@ -45,8 +45,8 @@ final class FillTile extends LinearLayout {
         words.addView(value, ui.lp(Ui.MATCH, Ui.WRAP));
         caption = ui.text(13, R.color.text2, 400);
         words.addView(caption, ui.lp(Ui.MATCH, Ui.WRAP, 4));
-        // Reserve the full label's width so the meter keeps its length when the box fills.
-        words.setMinimumWidth((int) Math.ceil(caption.getPaint().measureText(FULL_LABEL)));
+        int fullLabelWidth = (int) Math.ceil(caption.getPaint().measureText(FULL_LABEL));
+        words.setMinimumWidth(fullLabelWidth);
         LinearLayout.LayoutParams wp = ui.lp(Ui.WRAP, Ui.WRAP);
         wp.leftMargin = ui.dp(14);
         addView(words, wp);
