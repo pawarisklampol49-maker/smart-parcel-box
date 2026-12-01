@@ -95,18 +95,14 @@ def open_imu():
         sys.exit(f"I2C bus 1 not available ({e}). Run: sudo raspi-config nonint do_i2c 0, then reboot.")
 
 
-def open_switches():
+def open_slot_sensor():
     gpiozero = need("gpiozero")
-    lid_pin, slot_pin = int(env("LID_PIN", 17)), int(env("SLOT_PIN", 27))
-    lid_invert, slot_invert = env("LID_INVERT", 0) == "1", env("SLOT_INVERT", 0) == "1"
+    slot_pin, slot_invert = int(env("SLOT_PIN", 27)), env("SLOT_INVERT", 0) == "1"
     try:
-        # pull_up=None: both modules drive the line themselves. KY-025 is active (magnet near,
-        # lid closed) when HIGH; KY-032 is active (obstacle) when LOW.
-        lid = gpiozero.DigitalInputDevice(lid_pin, pull_up=None, active_state=not lid_invert)
-        slot = gpiozero.DigitalInputDevice(slot_pin, pull_up=None, active_state=slot_invert)
+        # pull_up=None: the KY-032 drives the line itself, active (obstacle) when LOW.
+        return gpiozero.DigitalInputDevice(slot_pin, pull_up=None, active_state=slot_invert)
     except Exception as e:
         sys.exit(f"GPIO not available ({e}). This must run on the Raspberry Pi.")
-    return lid, slot
 
 
 def run_check(camera_spec):
@@ -115,14 +111,11 @@ def run_check(camera_spec):
         f.write(capture())
     print("Saved check.jpg. Open it and check the label would be readable.", flush=True)
     bus = open_imu()
-    lid, slot = open_switches()
+    slot = open_slot_sensor()
     baseline = calibrate(bus)
     while True:
         tilt = tilt_deg(read_accel(bus), baseline)
-        print(
-            f"lid={'closed' if lid.is_active else 'open'} slot={int(slot.is_active)} tilt={tilt:.1f}",
-            flush=True,
-        )
+        print(f"slot={int(slot.is_active)} tilt={tilt:.1f}", flush=True)
         time.sleep(0.5)
 
 
@@ -132,13 +125,13 @@ def run_gateway(camera_spec, cfg):
     host = env("MQTT_HOST", "localhost")
     capture = open_camera(camera_spec)
     bus = open_imu()
-    lid, slot = open_switches()
+    slot = open_slot_sensor()
     baseline = calibrate(bus)
 
     inbox = queue.Queue()
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
     client.on_connect = lambda c, u, f, rc, p: c.subscribe(
-        [("parcelbox/vision/result", 1), ("parcelbox/node/fill", 0)]
+        [("parcelbox/vision/result", 1), ("parcelbox/node/fill", 0), ("parcelbox/node/lid", 0)]
     )
     client.on_message = lambda c, u, msg: inbox.put((msg.topic, msg.payload))
     try:
@@ -182,9 +175,13 @@ def run_gateway(camera_spec, cfg):
     def parse(topic, payload):
         try:
             data = json.loads(payload)
-            if topic == "parcelbox/vision/result":
-                return Vision(bool(data["match"]))
-            return Fill(float(data["fill_pct"]))
+            match topic:
+                case "parcelbox/vision/result":
+                    return Vision(bool(data["match"]))
+                case "parcelbox/node/fill":
+                    return Fill(float(data["fill_pct"]))
+                case "parcelbox/node/lid":
+                    return Lid(bool(data["open"]))
         except (ValueError, KeyError, TypeError) as e:
             print(f"ignored bad message on {topic}: {e}", flush=True)
 
@@ -203,10 +200,9 @@ def run_gateway(camera_spec, cfg):
             except OSError as e:
                 print(f"imu read failed: {e}", flush=True)
                 accel = None
-            lid_open, present = not lid.is_active, slot.is_active
-            publish_state("parcelbox/gw/lid", lid_open, {"open": int(lid_open)}, now)
+            present = slot.is_active
             publish_state("parcelbox/gw/slot", present, {"present": int(present)}, now)
-            events += [Slot(present), Lid(lid_open)]
+            events.append(Slot(present))
             if accel is not None:
                 alarm = is_alarm(accel, baseline, cfg)
                 publish_state(
