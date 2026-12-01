@@ -37,19 +37,20 @@ enum Hero {
         return locked == 1 ? LOCKED : UNLOCKED;
     }
 
-    String subtitle(String status, boolean pending, int lid, int inside) {
+    String subtitle(String status, int lid, int inside) {
         switch (this) {
             case CONNECTING:
                 return status;
             case LOCKED:
-                return lockedSubtitle(pending, lid, inside);
+                return lockedSubtitle(lid, inside);
+            case UNLOCKED:
+                return inside < 0 ? fixedSubtitle : inside == 1 ? "Locks when the lid closes" : "Empty, stays unlocked";
             default:
                 return fixedSubtitle;
         }
     }
 
-    private static String lockedSubtitle(boolean pending, int lid, int inside) {
-        if (pending) return "A delivery is waiting for you";
+    private static String lockedSubtitle(int lid, int inside) {
         List<String> parts = new ArrayList<>();
         if (lid >= 0) parts.add(lid == 1 ? "Lid open" : "Lid closed");
         if (inside >= 0) parts.add(inside == 1 ? "Parcel inside" : "No parcel inside");

@@ -13,8 +13,6 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.provider.MediaStore;
 import android.text.InputType;
 import android.view.Gravity;
@@ -47,21 +45,13 @@ public class MainActivity extends Activity implements State.Listener {
     private Uri captureUri;
     private Ui ui;
 
-    private final Handler ticker = new Handler(Looper.getMainLooper());
-    private final Runnable tick = new Runnable() {
-        @Override public void run() {
-            delivery.tick();
-            ticker.postDelayed(this, 1000);
-        }
-    };
-
     private LinearLayout root, events, open, connForm, connRow;
     private LayoutTransition transition;
-    private TextView chip, result, face, listeningTo;
+    private TextView chip, face, listeningTo;
     private GradientDrawable chipDot;
     private HeroView hero;
     private DeliveryCard delivery;
-    private Tile lid, inside, temp, alarm;
+    private Tile lid, inside, near, temp, alarm;
     private EditText broker;
     private List<View> runningOrder, stoppedOrder;
 
@@ -90,16 +80,13 @@ public class MainActivity extends Activity implements State.Listener {
         super.onStart();
         State.listeners.add(this);
         changed();
-        ticker.post(tick);
     }
 
     @Override
     protected void onStop() {
         super.onStop();
         State.listeners.remove(this);
-        ticker.removeCallbacks(tick);
         hero.stopAnimations();
-        delivery.unbind();
     }
 
     private void buildUi() {
@@ -129,10 +116,9 @@ public class MainActivity extends Activity implements State.Listener {
         hero = new HeroView(ui);
         hero.setLayoutParams(ui.lp(Ui.MATCH, Ui.WRAP, 10));
 
-        delivery = new DeliveryCard(ui, this::answer);
+        delivery = new DeliveryCard(ui);
         delivery.setLayoutParams(ui.lp(Ui.MATCH, Ui.WRAP, 14));
 
-        result = banner();
         face = banner();
 
         open = ui.row();
@@ -151,10 +137,12 @@ public class MainActivity extends Activity implements State.Listener {
         LinearLayout grid = ui.column();
         lid = new Tile(ui, "Lid");
         inside = new Tile(ui, "Parcel inside");
+        near = new Tile(ui, "Someone nearby");
         temp = new Tile(ui, "Temperature");
         alarm = new Tile(ui, "Theft alarm");
         grid.addView(tileRow(lid, inside, 0));
-        grid.addView(tileRow(temp, alarm, 12));
+        grid.addView(tileRow(near, temp, 12));
+        grid.addView(alarm, ui.lp(Ui.MATCH, Ui.WRAP, 12));
         grid.setLayoutParams(ui.lp(Ui.MATCH, Ui.WRAP));
 
         events = ui.column();
@@ -165,9 +153,9 @@ public class MainActivity extends Activity implements State.Listener {
         View conn = connectionCard();
         View statusLabel = sectionLabel("STATUS"), activityLabel = sectionLabel("RECENT ACTIVITY");
         View connLabel = sectionLabel("CONNECTION");
-        runningOrder = List.of(header, hero, delivery, result, open, face,
+        runningOrder = List.of(header, hero, delivery, open, face,
                 statusLabel, grid, activityLabel, events, connLabel, conn);
-        stoppedOrder = List.of(header, hero, connLabel, conn, open, result, face,
+        stoppedOrder = List.of(header, hero, connLabel, conn, open, face,
                 statusLabel, grid, activityLabel, events);
 
         transition = new LayoutTransition();
@@ -257,10 +245,6 @@ public class MainActivity extends Activity implements State.Listener {
         startForegroundService(new Intent(this, MqttService.class).setAction(MqttService.ACTION_START));
     }
 
-    private void answer(String action) {
-        startService(new Intent(this, MqttService.class).setAction(action));
-    }
-
     @Override
     public void changed() {
         String st = State.status;
@@ -274,13 +258,12 @@ public class MainActivity extends Activity implements State.Listener {
         chipDot.setColor(ui.color(chipTone.fg));
         chip.setBackground(ui.round(chipTone.soft, 999));
 
-        State.Request r = State.request;
+        State.Parcel p = State.parcel;
         Hero h = Hero.of(st, State.locked, State.alarm);
-        hero.bind(h, h.subtitle(st, r != null, State.lid, State.inside));
-        delivery.setVisibility(r == null ? View.GONE : View.VISIBLE);
-        if (r != null) delivery.bind(r);
+        hero.bind(h, h.subtitle(st, State.lid, State.inside));
+        delivery.setVisibility(p == null ? View.GONE : View.VISIBLE);
+        if (p != null) delivery.bind(p);
 
-        showBanner(result, State.result, Tone.NONE);
         String f = State.face;
         showBanner(face, f, f.equals(FACE_MATCHED) ? Tone.OK : f.equals(FACE_CHECKING) ? Tone.NONE : Tone.ALERT);
         open.setEnabled(live);
@@ -291,6 +274,8 @@ public class MainActivity extends Activity implements State.Listener {
                 State.lid == 1 ? R.drawable.ic_lidopen : R.drawable.ic_lid);
         inside.bind(State.inside < 0 ? "-" : State.inside == 1 ? "Yes" : "No",
                 State.inside == 1 ? Tone.INFO : Tone.NONE, R.drawable.ic_parcel);
+        near.bind(State.near < 0 ? "-" : State.near == 1 ? "Yes" : "No",
+                State.near == 1 ? Tone.INFO : Tone.NONE, R.drawable.ic_person);
         temp.bind(Double.isNaN(State.tempC) ? "-" : String.format(Locale.ROOT, "%.1f °C", State.tempC),
                 Tone.NONE, R.drawable.ic_temp);
         alarm.bind(State.alarm < 0 ? "-" : State.alarm == 1 ? "ALARM" : "Quiet",

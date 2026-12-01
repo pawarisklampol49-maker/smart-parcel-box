@@ -1,49 +1,29 @@
 package com.parcelbox.owner;
 
-import android.view.HapticFeedbackConstants;
-import android.view.View;
-import android.view.animation.LinearInterpolator;
-import android.widget.FrameLayout;
+import android.graphics.drawable.GradientDrawable;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 final class DeliveryCard extends LinearLayout {
-    interface Answer { void send(String action); }
-
-    private final TextView pill, over, name;
-    private final View bar;
+    private final Ui ui;
+    private final TextView name, allowList;
+    private final GradientDrawable allowDot;
     private final ImageView photo;
-    private State.Request bound;
+    private State.Parcel bound;
 
-    DeliveryCard(Ui ui, Answer answer) {
+    DeliveryCard(Ui ui) {
         super(ui.c);
+        this.ui = ui;
         setOrientation(VERTICAL);
         int pad = ui.dp(16);
         setPadding(pad, pad, pad, pad);
-        setBackground(ui.round(R.color.warn_soft, 24, R.color.warn_line));
 
-        LinearLayout top = ui.row();
         TextView heading = ui.text(17, R.color.text, 700);
-        heading.setText("Delivery waiting");
-        top.addView(heading, ui.weight(0));
-        pill = ui.text(13, R.color.on_accent, 700);
-        pill.setFontFeatureSettings("tnum");
-        pill.setPadding(ui.dp(11), ui.dp(5), ui.dp(11), ui.dp(5));
-        pill.setBackground(ui.round(R.color.warn, 999));
-        top.addView(pill);
-        addView(top);
-
-        FrameLayout track = new FrameLayout(ui.c);
-        track.setBackground(ui.round(R.color.warn_line, 4));
-        track.setClipToOutline(true);
-        bar = new View(ui.c);
-        bar.setBackground(ui.round(R.color.warn, 4));
-        bar.setPivotX(0);
-        track.addView(bar, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
-        LinearLayout.LayoutParams tp = ui.lp(Ui.MATCH, ui.dp(4), 12);
-        tp.bottomMargin = ui.dp(14);
-        addView(track, tp);
+        heading.setText("Parcel arrived");
+        LinearLayout.LayoutParams hp = ui.lp(Ui.MATCH, Ui.WRAP);
+        hp.bottomMargin = ui.dp(14);
+        addView(heading, hp);
 
         photo = new ImageView(ui.c);
         photo.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -52,60 +32,34 @@ final class DeliveryCard extends LinearLayout {
         photo.setContentDescription("Photo of the parcel label");
         addView(photo, ui.lp(Ui.MATCH, ui.dp(200)));
 
-        over = ui.label("NAME ON THE LABEL");
+        TextView over = ui.label("NAME ON THE LABEL");
         over.setTextSize(11);
         addView(over, ui.lp(Ui.MATCH, Ui.WRAP, 14));
         name = ui.text(20, R.color.text, 700);
         addView(name, ui.lp(Ui.MATCH, Ui.WRAP, 4));
 
-        LinearLayout answers = ui.row();
-        TextView deny = ui.button("Deny", 52, 16, 16, R.color.surface, R.color.alert,
-                v -> tap(v, answer, MqttService.ACTION_DENY));
-        deny.setBackground(ui.ripple(ui.round(R.color.surface, 16, R.color.line)));
-        answers.addView(deny, ui.weight(0));
-        TextView allow = ui.button("Allow", 52, 16, 16, R.color.ok, R.color.on_accent,
-                v -> tap(v, answer, MqttService.ACTION_APPROVE));
-        LinearLayout.LayoutParams ap = ui.weight(0);
-        ap.leftMargin = ui.dp(10);
-        answers.addView(allow, ap);
-        addView(answers, ui.lp(Ui.MATCH, Ui.WRAP, 14));
+        allowList = ui.text(15, R.color.text, 600);
+        allowDot = new GradientDrawable();
+        allowDot.setShape(GradientDrawable.OVAL);
+        allowDot.setSize(ui.dp(8), ui.dp(8));
+        allowList.setCompoundDrawablesRelativeWithIntrinsicBounds(allowDot, null, null, null);
+        allowList.setCompoundDrawablePadding(ui.dp(8));
+        addView(allowList, ui.lp(Ui.MATCH, Ui.WRAP, 12));
     }
 
-    private static void tap(View v, Answer answer, String action) {
-        v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-        answer.send(action);
-    }
-
-    void bind(State.Request r) {
-        if (r == bound) {
-            tick();
-            return;
-        }
-        bound = r;
-        tick();
-        photo.setVisibility(r.photo == null ? GONE : VISIBLE);
-        photo.setImageBitmap(r.photo);
-        boolean hasOcr = !r.ocr.isEmpty();
-        over.setVisibility(hasOcr ? VISIBLE : GONE);
-        name.setText(hasOcr ? r.ocr : r.caption);
-        name.setVisibility(name.length() == 0 ? GONE : VISIBLE);
-
-        long now = System.currentTimeMillis();
-        long left = Math.max(0, r.deadline - now);
-        bar.animate().cancel();
-        bar.setScaleX(r.deadline > r.received ? (float) left / (r.deadline - r.received) : 0f);
-        bar.animate().scaleX(0f).setDuration(left).setInterpolator(new LinearInterpolator()).start();
-    }
-
-    void tick() {
-        State.Request r = bound;
-        if (r == null) return;
-        long left = Math.max(0, (r.deadline - System.currentTimeMillis() + 999) / 1000);
-        pill.setText(left + " s");
-    }
-
-    void unbind() {
-        bar.animate().cancel();
-        bound = null;
+    void bind(State.Parcel p) {
+        if (p == bound) return;
+        bound = p;
+        setBackground(p.onAllowList
+                ? ui.round(R.color.surface, 24, R.color.line)
+                : ui.round(R.color.warn_soft, 24, R.color.warn_line));
+        photo.setVisibility(p.photo == null ? GONE : VISIBLE);
+        photo.setImageBitmap(p.photo);
+        name.setText(p.name());
+        name.setTextColor(ui.color(p.ocr.isEmpty() ? R.color.text2 : R.color.text));
+        Tone tone = p.onAllowList ? Tone.OK : Tone.WARN;
+        allowList.setText(p.onAllowList ? "On your allow list" : "Not on your allow list");
+        allowList.setTextColor(ui.color(tone.fg));
+        allowDot.setColor(ui.color(tone.fg));
     }
 }
