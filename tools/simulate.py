@@ -8,6 +8,7 @@ import paho.mqtt.client as mqtt
 STEP_SECONDS = 2
 STEPS_PER_DELIVERY = 30
 DELIVERIES_PER_EMPTYING = 3
+EMPTY_FILL_PCT = 5.0
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--host", default="localhost")
@@ -19,10 +20,9 @@ c.connect(args.host, 1883)
 c.loop_start()
 pub = lambda topic, data: c.publish(topic, json.dumps(data))
 
-start, temp, step, ok, inside, fill = time.time(), 30.0, 0, True, 0, 12.0
+start, temp, step, ok, inside, fill = time.time(), 30.0, 0, True, 0, EMPTY_FILL_PCT
 while not args.seconds or time.time() - start < args.seconds:
     temp += random.uniform(-0.3, 0.3)
-    fill = max(5.0, min(95.0, fill + random.uniform(-0.5, 0.8)))
     pub("parcelbox/node/env", {"temp_c": round(temp, 2)})
     pub("parcelbox/node/fill", {"distance_cm": round(30 * (1 - fill / 100), 1), "fill_pct": round(fill, 1)})
     pub("parcelbox/node/inside", {"present": inside, "raw": 1 - inside})
@@ -44,8 +44,9 @@ while not args.seconds or time.time() - start < args.seconds:
     if phase == 9 and ok:
         pub("parcelbox/gw/event", {"event": "locked"})
         inside = 1
+        fill = min(fill + random.uniform(15, 25), 95.0)
     delivery = step // STEPS_PER_DELIVERY
     if phase == 12 and (delivery + 1) % DELIVERIES_PER_EMPTYING == 0:
-        inside = 0
+        inside, fill = 0, EMPTY_FILL_PCT
     step += 1
     time.sleep(STEP_SECONDS)
