@@ -3,7 +3,7 @@ from logic import (
     is_alarm, slot_present, step, tilt_deg,
 )
 
-CFG = Config(relock_seconds=30, vision_timeout=20, lid_closed_seconds=3, capture_delay=1.5)
+CFG = Config(relock_seconds=30, vision_timeout=20, lid_closed_seconds=3, capture_delay=1.5, empty_seconds=3)
 LOCK = [Command("lock"), Event("locked")]
 
 
@@ -94,9 +94,11 @@ def test_relock_after_30s_when_the_lid_never_opens():
 
 def test_owner_takes_the_parcel_out_and_closes_stays_unlocked_and_emits_emptied():
     m, _ = feed(locked_with_parcel(), (20, Face(True)))
-    m, actions = feed(m, (21, Lid(True)), (22, Parcel(False)))
+    m, actions = feed(m, (21, Lid(True)), (22, Parcel(False)), (24.9, Tick()))
+    assert actions == []
+    m, actions = feed(m, (25, Tick()))
     assert actions == [Clear(), Event("emptied")]
-    _, actions = feed(m, (23, Lid(False)), (100, Tick()))
+    _, actions = feed(m, (26, Lid(False)), (100, Tick()))
     assert actions == []
 
 
@@ -120,8 +122,11 @@ def test_photo_once_per_arrival_capture_delay_after_the_reading_rises():
     assert actions == []
     m, actions = feed(m, (12.5, Tick()), (13, Parcel(True)), (14, Tick()), (15, Parcel(True)), (16, Tick()))
     assert actions == [Capture()]
-    _, actions = feed(m, (17, Parcel(False)), (18, Parcel(True)), (19.4, Tick()), (19.5, Tick()))
-    assert actions.count(Capture()) == 1
+    m, actions = feed(m, (17, Parcel(False)), (18, Parcel(True)), (19.4, Tick()), (19.5, Tick()))
+    assert Capture() not in actions
+    m, _ = feed(m, (20, Parcel(False)), (23, Tick()))
+    _, actions = feed(m, (24, Parcel(True)), (25.5, Tick()))
+    assert actions == [Capture()]
 
 
 def test_no_photo_if_the_parcel_left_before_the_capture_delay():
@@ -165,7 +170,7 @@ def test_parcel_announced_while_the_lid_is_still_open():
 
 def test_alert_clears_when_the_parcel_is_taken_out():
     m, _ = feed(locked_with_parcel(), (20, Face(True)), (21, Lid(True)))
-    _, actions = feed(m, (22, Parcel(False)))
+    _, actions = feed(m, (22, Parcel(False)), (25, Tick()))
     assert actions == [Clear(), Event("emptied")]
 
 
@@ -254,3 +259,25 @@ def test_hovering_between_the_thresholds_keeps_the_last_answer():
 def test_no_echo_keeps_the_last_answer():
     assert slot_present(None, True, CFG)
     assert not slot_present(None, False, CFG)
+
+
+def test_sensor_flicker_while_ocr_runs_still_alerts_not_on_the_list():
+    m, actions = feed(delivered(), (12.5, Tick()))
+    assert actions == [Capture()]
+    m, actions = feed(m, (14, Parcel(False)), (14.3, Parcel(True)), (16, Parcel(False)), (16.2, Parcel(True)), (17, Tick()))
+    assert Event("emptied") not in actions and Capture() not in actions
+    _, actions = feed(m, (20, Vision(False, "TO: SOMEONE ELSE")))
+    assert actions == [Announce(False, "TO: SOMEONE ELSE", ""), Event("parcel_arrived")]
+
+
+def test_sensor_flicker_is_not_a_new_arrival():
+    m, _ = feed(delivered(), (12.5, Tick()), (13, Vision(True, "TO: OWNER")))
+    _, actions = feed(m, (14, Parcel(False)), (14.5, Parcel(True)), (15, Tick()), (16, Tick()))
+    assert Capture() not in actions and Event("emptied") not in actions
+
+
+def test_box_does_not_lock_while_the_sensor_says_empty():
+    m, actions = feed(empty_box(), (10, Lid(True)), (11, Parcel(True)), (11.5, Tick()), (12, Lid(False)), (13, Parcel(False)), (15, Tick()))
+    assert lock_changes(actions) == []
+    _, actions = feed(m, (16, Tick()), (100, Tick()))
+    assert lock_changes(actions) == [] and Event("emptied") in actions

@@ -13,6 +13,7 @@ class Config:
     accel_alarm_g: float = 0.35
     lid_closed_seconds: float = 3
     capture_delay: float = 0
+    empty_seconds: float = 3
 
 
 @dataclass(frozen=True)
@@ -62,6 +63,7 @@ class Machine:
     lock: LockState = Starting()
     alert: AlertState = Quiet()  # runs beside the lock: a parcel is announced whether or not the box has locked
     parcel: bool = False
+    empty_since: float | None = None  # the KY-033 flickers, so a parcel is gone only after empty_seconds of empty readings
     lid_closed_since: float | None = None  # None while open or not reported yet
     slot_present: bool = False
     alarm: bool = False
@@ -160,25 +162,31 @@ def step(m: Machine, event: Input, now: float, cfg: Config) -> tuple[Machine, li
             if inside:
                 return replace(m, lock=Locked(), parcel=True), []
             return replace(m, lock=Unlocked()), [Command("unlock"), Event("unlocked")]
-        case Parcel(inside) if not isinstance(m.lock, Locked) and inside != m.parcel:
-            if inside:
-                return replace(m, parcel=True, alert=Settling(now)), []
-            return replace(m, parcel=False, alert=Quiet(), lock=Unlocked()), [Clear(), Event("emptied")]
+        case Parcel(True) if not isinstance(m.lock, Locked):
+            if m.parcel:
+                return replace(m, empty_since=None), []
+            return replace(m, parcel=True, empty_since=None, alert=Settling(now)), []
+        case Parcel(False) if not isinstance(m.lock, Locked) and m.parcel and m.empty_since is None:
+            return replace(m, empty_since=now), []
         case Vision(match=matched, text=text, caption=caption) if isinstance(m.alert, AwaitingVision):
             return replace(m, alert=Quiet()), [Announce(matched, text, caption), Event("parcel_arrived")]
         case Tick():
             alert, lock, actions = m.alert, m.lock, []
-            if isinstance(alert, Settling) and now - alert.since >= cfg.capture_delay:
+            if m.empty_since is not None and now - m.empty_since >= cfg.empty_seconds and not isinstance(lock, Locked):
+                emptied = replace(m, parcel=False, empty_since=None, alert=Quiet(), lock=Unlocked())
+                return emptied, [Clear(), Event("emptied")]
+            if isinstance(alert, Settling) and m.empty_since is None and now - alert.since >= cfg.capture_delay:
                 alert, actions = AwaitingVision(now), [Capture()]
             elif isinstance(alert, AwaitingVision) and now - alert.since >= cfg.vision_timeout:
                 alert = Quiet()
                 actions = [Event("vision_timeout"), Announce(False, "", ""), Event("parcel_arrived")]
             held = m.lid_closed_since is not None and now - m.lid_closed_since >= cfg.lid_closed_seconds
-            if (isinstance(lock, Unlocked) and m.parcel and held) or (
+            if (isinstance(lock, Unlocked) and m.parcel and m.empty_since is None and held) or (
                 isinstance(lock, OwnerWindow) and now - lock.since >= cfg.relock_seconds
             ):
                 lock, actions = Locked(), actions + [Command("lock"), Event("locked")]
-            return replace(m, alert=alert, lock=lock), actions
+            empty_since = None if isinstance(lock, Locked) else m.empty_since
+            return replace(m, alert=alert, lock=lock, empty_since=empty_since), actions
     return m, []
 
 

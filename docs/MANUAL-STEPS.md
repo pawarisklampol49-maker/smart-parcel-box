@@ -283,7 +283,7 @@ python gateway/gateway.py
 ```
 
 The HC-SR04 pins are settings too. `SLOT_TRIG_PIN` defaults to 17 and `SLOT_ECHO_PIN` to 4, which match the wiring above.
-The timings are settings as well. `LID_CLOSED_SECONDS` (3) is how long the lid must stay closed on a parcel before the box locks. `RELOCK_SECONDS` (30) is how long the owner has to open the lid after a face unlock. `CAPTURE_DELAY` (0) is the wait between the KY-033 seeing a parcel and the photo. `VISION_TIMEOUT` (20) is how long the gateway waits for the vision service before it sends the alert without a name.
+The timings are settings as well. `LID_CLOSED_SECONDS` (3) is how long the lid must stay closed on a parcel before the box locks. `RELOCK_SECONDS` (30) is how long the owner has to open the lid after a face unlock. `CAPTURE_DELAY` (0) is the wait between the KY-033 seeing a parcel and the photo. `EMPTY_SECONDS` (3) is how long the KY-033 must read empty before the parcel counts as taken out, because the sensor flickers. `VISION_TIMEOUT` (20) is how long the gateway waits for the vision service before it sends the alert without a name.
 
 At start the gateway calibrates the MPU6050 and the ESP32 calibrates the KY-018, so **keep the box still and closed for 2 seconds**.
 The servo locks at start. It unlocks as soon as the ESP32 reports that the box is empty.
