@@ -95,27 +95,17 @@ def open_imu():
         sys.exit(f"I2C bus 1 not available ({e}). Run: sudo raspi-config nonint do_i2c 0, then reboot.")
 
 
-def open_slot_sensor():
-    gpiozero = need("gpiozero")
-    slot_pin, slot_invert = int(env("SLOT_PIN", 27)), env("SLOT_INVERT", 0) == "1"
-    try:
-        # pull_up=None: the KY-032 drives the line itself, active (obstacle) when LOW.
-        return gpiozero.DigitalInputDevice(slot_pin, pull_up=None, active_state=slot_invert)
-    except Exception as e:
-        sys.exit(f"GPIO not available ({e}). This must run on the Raspberry Pi.")
-
-
 def run_check(camera_spec):
     capture = open_camera(camera_spec)
     with open("check.jpg", "wb") as f:
         f.write(capture())
     print("Saved check.jpg. Open it and check the label would be readable.", flush=True)
     bus = open_imu()
-    slot = open_slot_sensor()
     baseline = calibrate(bus)
+    print("slot and lid live on the ESP32 now; they appear here over MQTT in a real run.", flush=True)
     while True:
         tilt = tilt_deg(read_accel(bus), baseline)
-        print(f"slot={int(slot.is_active)} tilt={tilt:.1f}", flush=True)
+        print(f"tilt={tilt:.1f}", flush=True)
         time.sleep(0.5)
 
 
@@ -125,13 +115,13 @@ def run_gateway(camera_spec, cfg):
     host = env("MQTT_HOST", "localhost")
     capture = open_camera(camera_spec)
     bus = open_imu()
-    slot = open_slot_sensor()
     baseline = calibrate(bus)
 
     inbox = queue.Queue()
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
     client.on_connect = lambda c, u, f, rc, p: c.subscribe(
-        [("parcelbox/vision/result", 1), ("parcelbox/node/fill", 0), ("parcelbox/node/lid", 0)]
+        [("parcelbox/vision/result", 1), ("parcelbox/node/fill", 0), ("parcelbox/node/lid", 0),
+         ("parcelbox/node/slot", 0)]
     )
     client.on_message = lambda c, u, msg: inbox.put((msg.topic, msg.payload))
     try:
@@ -182,16 +172,24 @@ def run_gateway(camera_spec, cfg):
                     return Fill(float(data["fill_pct"]))
                 case "parcelbox/node/lid":
                     return Lid(bool(data["open"]))
+                case "parcelbox/node/slot":
+                    return Slot(bool(data["present"]))
         except (ValueError, KeyError, TypeError) as e:
             print(f"ignored bad message on {topic}: {e}", flush=True)
 
     machine = Machine()
+    last_lid = None   # latest lid level from the ESP32, republished as gw/lid
+    last_slot = None  # latest slot level from the ESP32, republished as gw/slot
     try:
         while True:
             now = time.monotonic()
             events = []
             while not inbox.empty():
                 event = parse(*inbox.get())
+                if isinstance(event, Lid):
+                    last_lid = event.open
+                elif isinstance(event, Slot):
+                    last_slot = event.present
                 if event:
                     events.append(event)
 
@@ -200,9 +198,10 @@ def run_gateway(camera_spec, cfg):
             except OSError as e:
                 print(f"imu read failed: {e}", flush=True)
                 accel = None
-            present = slot.is_active
-            publish_state("parcelbox/gw/slot", present, {"present": int(present)}, now)
-            events.append(Slot(present))
+            if last_lid is not None:
+                publish_state("parcelbox/gw/lid", last_lid, {"open": int(last_lid)}, now)
+            if last_slot is not None:
+                publish_state("parcelbox/gw/slot", last_slot, {"present": int(last_slot)}, now)
             if accel is not None:
                 alarm = is_alarm(accel, baseline, cfg)
                 publish_state(

@@ -5,6 +5,11 @@
 
 // GPIO34 is ADC1. ADC2 pins stop working while Wi-Fi is on.
 static const int PIN_KY013 = 34;
+// KY-018 photoresistor (lid light), also ADC1. Power the module from 3V3 so the ADC
+// pin never sees more than 3.3 V.
+static const int PIN_LDR = 32;
+// KY-032 IR slot sensor (digital OUT). Digital reads work on any GPIO.
+static const int PIN_SLOT = 26;
 static const int PIN_TRIG = 5;
 static const int PIN_ECHO = 18;  // behind a 1k/2k divider, the HC-SR04 echo is 5 V
 static const int PIN_SERVO = 13;
@@ -22,6 +27,8 @@ static const float NTC_BETA = 3950.0f;
 static const char *TOPIC_ENV = "parcelbox/node/env";
 static const char *TOPIC_FILL = "parcelbox/node/fill";
 static const char *TOPIC_LOCK = "parcelbox/node/lock";
+static const char *TOPIC_LID = "parcelbox/node/lid";
+static const char *TOPIC_SLOT = "parcelbox/node/slot";
 static const char *TOPIC_CMD = "parcelbox/cmd/lock";
 
 struct Reading {
@@ -30,12 +37,54 @@ struct Reading {
   bool echoOk;
   float distanceCm;
   float fillPct;
+  int lidAdc;    // raw KY-018 light level, 0..4095
+  bool lidOpen;  // light differs enough from the closed-box baseline
+  bool slotPresent;  // KY-032 OUT: a parcel is held at the slot
 };
 
 static WiFiClient wifi;
 static PubSubClient mqtt(wifi);
 static Servo servo;
 static bool locked = true;
+static bool lidOpen = false;  // hysteresis state for the KY-018 lid light
+
+// Light level that means "lid closed", captured at boot (the box locks itself, so the
+// lid should be closed then). 0 in config.h = measure it; a number = use it as-is.
+static int lidBaseline = LID_ADC_BASELINE;
+
+static int calibrateLid() {
+#if LID_ADC_BASELINE == 0
+  const int samples = 20;
+  long sum = 0;
+  Serial.println("Calibrating KY-018: keep the box closed for 2 seconds...");
+  for (int i = 0; i < samples; i++) {
+    sum += analogRead(PIN_LDR);
+    delay(2000 / samples);
+  }
+  lidBaseline = sum / samples;
+  Serial.printf("Lid baseline (closed): %d\n", lidBaseline);
+#endif
+  return lidBaseline;
+}
+
+// Open when the reading moves LID_ADC_DELTA away from the baseline, closed again at
+// half of that. Working from the boot baseline makes the module's divider direction
+// irrelevant, so any KY-018 orientation works.
+static bool updateLid(int adc) {
+  int delta = abs(adc - lidBaseline);
+  if (lidOpen) {
+    if (delta < LID_ADC_DELTA / 2) lidOpen = false;
+  } else if (delta >= LID_ADC_DELTA) {
+    lidOpen = true;
+  }
+  return lidOpen;
+}
+
+#if SLOT_ACTIVE_LOW
+static bool readSlot() { return digitalRead(PIN_SLOT) == LOW; }   // KY-032: LOW = obstacle
+#else
+static bool readSlot() { return digitalRead(PIN_SLOT) == HIGH; }
+#endif
 
 static const bool NTC_ON_GND_SIDE = KY013_FLIP != 0;
 
@@ -68,6 +117,9 @@ static Reading readSensors() {
   r.echoOk = us > 0;
   r.distanceCm = us * 0.0343f / 2.0f;
   r.fillPct = r.echoOk ? fillPct(r.distanceCm) : 0.0f;
+  r.lidAdc = analogRead(PIN_LDR);
+  r.lidOpen = updateLid(r.lidAdc);
+  r.slotPresent = readSlot();
   return r;
 }
 
@@ -83,6 +135,18 @@ static void setLock(bool lockIt) {
   publishLock();
 }
 
+static void publishLid(const Reading &r) {
+  char msg[40];
+  snprintf(msg, sizeof msg, "{\"adc\": %d, \"open\": %d}", r.lidAdc, r.lidOpen ? 1 : 0);
+  mqtt.publish(TOPIC_LID, msg);
+}
+
+static void publishSlot(const Reading &r) {
+  char msg[32];
+  snprintf(msg, sizeof msg, "{\"present\": %d}", r.slotPresent ? 1 : 0);
+  mqtt.publish(TOPIC_SLOT, msg);
+}
+
 static void publishReading(const Reading &r) {
   char msg[64];
   if (r.tempOk) {
@@ -93,12 +157,14 @@ static void publishReading(const Reading &r) {
     snprintf(msg, sizeof msg, "{\"distance_cm\": %.1f, \"fill_pct\": %.0f}", r.distanceCm, r.fillPct);
     mqtt.publish(TOPIC_FILL, msg);
   }
+  publishLid(r);
+  publishSlot(r);
   publishLock();
 }
 
 static void printReading(const Reading &r) {
-  if (r.tempOk) Serial.printf("temp %.1f C  ", r.tempC);
-  else Serial.printf("temp -- C  ");
+  if (r.tempOk) Serial.printf("temp %.1f C  lid %s  slot %d  ", r.tempC, r.lidOpen ? "open" : "closed", r.slotPresent);
+  else Serial.printf("temp -- C  lid %s  slot %d  ", r.lidOpen ? "open" : "closed", r.slotPresent);
   if (r.echoOk) Serial.printf("dist %.1f cm  fill %.0f %%\n", r.distanceCm, r.fillPct);
   else Serial.println("dist -- cm  fill -- %");
 }
@@ -150,11 +216,13 @@ void setup() {
   Serial.begin(115200);
   pinMode(PIN_TRIG, OUTPUT);
   pinMode(PIN_ECHO, INPUT);
+  pinMode(PIN_SLOT, INPUT);
 
   ESP32PWM::allocateTimer(0);
   servo.setPeriodHertz(50);
   servo.attach(PIN_SERVO, 500, 2400);
   setLock(true);
+  calibrateLid();  // the box is locked, so the lid should be closed right now
 
   WiFi.mode(WIFI_STA);
   mqtt.setServer(LAPTOP_IP, 1883);
@@ -164,14 +232,40 @@ void setup() {
 
 void loop() {
   static uint32_t lastReading = -PERIOD_MS;
+  static bool lastLidOpen = false;
+  static bool lastSlotPresent = false;
 
   keepConnected();
   mqtt.loop();
+
+  // The lid light and the slot sensor are polled every pass, so a change goes out
+  // at once instead of waiting for the next 2 s reading period.
+  int adc = analogRead(PIN_LDR);
+  bool openNow = updateLid(adc);
+  if (openNow != lastLidOpen && mqtt.connected()) {
+    char msg[40];
+    snprintf(msg, sizeof msg, "{\"adc\": %d, \"open\": %d}", adc, openNow ? 1 : 0);
+    mqtt.publish(TOPIC_LID, msg);
+    Serial.printf("lid: %s\n", openNow ? "open" : "closed");
+    lastLidOpen = openNow;
+  }
+  bool slotNow = readSlot();
+  if (slotNow != lastSlotPresent && mqtt.connected()) {
+    char msg[32];
+    snprintf(msg, sizeof msg, "{\"present\": %d}", slotNow ? 1 : 0);
+    mqtt.publish(TOPIC_SLOT, msg);
+    Serial.printf("slot: %s\n", slotNow ? "parcel at slot" : "empty");
+    lastSlotPresent = slotNow;
+  }
 
   if (millis() - lastReading >= PERIOD_MS) {
     lastReading = millis();
     Reading r = readSensors();
     printReading(r);
-    if (mqtt.connected()) publishReading(r);
+    if (mqtt.connected()) {
+      publishReading(r);
+      lastLidOpen = r.lidOpen;
+      lastSlotPresent = r.slotPresent;
+    }
   }
 }

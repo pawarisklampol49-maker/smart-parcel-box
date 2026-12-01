@@ -29,18 +29,19 @@ Both boards connect to C's laptop over the hotspot, so `LAPTOP_IP` is always the
 
 ## 1. Parts checklist
 
-You have: ESP32, Raspberry Pi, camera, servo motor, Ultrasonic (HC-SR04), MPU6050, KY-013, light sensor, KY-032, breadboard.
+You have: ESP32, Raspberry Pi, camera, servo motor, Ultrasonic (HC-SR04), MPU6050, KY-013, KY-018, KY-032, breadboard.
 
 The servo is the lock. It is the only part that counts as an actuator. A buzzer or an LED does **not** count.
 If your servo is bigger than an SG90 (for example an MG996R), power it from a separate 5 V supply (section 5).
 
 Also get:
-- [ ] **Small magnet.** It goes on the lid, so KY-025 can tell when the lid is closed.
+- [ ] **Good light near the box.** The KY-018 lid sensor works by light: opening the lid must change how much light reaches it. No magnet is needed.
 - [ ] **1 kΩ and 2 kΩ resistors.** They make a voltage divider for the ultrasonic Echo pin. Skip them if your ultrasonic module is a 3.3 V type (HC-SR04P or RCWL-1601).
 - [ ] Jumper wires (male–female and male–male).
 - [ ] A box with a lid (plastic or thick cardboard), plus tape and hot glue.
 - [ ] **Power.** A USB cable for the ESP32, the Pi's own power supply, and a phone with a hotspot.
 - [ ] Printed or hand-written **test labels** (section 9).
+- [ ] **Masking tape and spare cardboard.** They hold the borrowed boards and sensors without glue (section 7).
 
 ## 2. Network (do this first)
 
@@ -126,6 +127,12 @@ docker compose -f server/docker-compose.yml up -d
 | KY-013 temperature | S | GPIO34 |
 | KY-013 | middle pin (+) | 3V3 |
 | KY-013 | − | GND |
+| KY-018 light (lid) | S (AO) | GPIO32 |
+| KY-018 | middle pin (+) | 3V3 |
+| KY-018 | − | GND |
+| KY-032 IR (slot) | + | 3V3 |
+| KY-032 | GND | GND |
+| KY-032 | OUT | GPIO26 |
 | HC-SR04 ultrasonic | VCC | VIN (5 V) |
 | HC-SR04 | Trig | GPIO5 |
 | HC-SR04 | Echo | **Echo → 1 kΩ → GPIO18**, and **GPIO18 → 2 kΩ → GND** (the divider turns 5 V into about 3.3 V) |
@@ -144,15 +151,19 @@ If the ESP32 resets every time the servo moves, power the servo from a separate 
 3. In **Library Manager**, install **PubSubClient** (by Nick O'Leary) and **ESP32Servo** (by Kevin Harrington).
 4. In `firmware/sensor_node/`, copy `config.example.h` to **`config.h`**. Fill in your hotspot name, password and `LAPTOP_IP` (C's laptop, not the computer you flash from).
    For `BOX_DEPTH_CM`, put in the distance from the ultrasonic sensor to the empty box floor (measure it after section 7).
+   For the KY-018, `LID_ADC_BASELINE 0` measures the closed-box light level at boot (keep the box closed then, like the MPU6050 keep-still step), and `LID_ADC_DELTA` (600 by default) is how much the light must change before the lid counts as open. Raise it if a bright room causes false `lid: open`.
+   For the KY-032, `SLOT_ACTIVE_LOW 1` matches the usual module (OUT is LOW with a parcel in front); set 0 if the Serial Monitor shows the slot flip backwards.
 5. Open `firmware/sensor_node/sensor_node.ino`, select board **ESP32 Dev Module**, choose the port, then click **Upload**.
    If the upload hangs at `Connecting...`, hold the **BOOT** button on the ESP32 until it starts.
-6. Open **Serial Monitor** at **115200**. You should see `wifi ok`, then `mqtt ok`, then a line every 2 s like `temp 29.8 C  dist 27.4 cm  fill 8 %`.
+6. Open **Serial Monitor** at **115200**. Boot prints the KY-018 calibration line, then `wifi ok`, `mqtt ok`, and a line every 2 s like `temp 29.8 C  lid closed  slot 0  dist 27.4 cm  fill 8 %`.
 
 ### Test
 
 - **Temperature.** Pinch the KY-013 between your fingers. The temperature must go **up**.
   If it goes down, set `KY013_FLIP 1` in `config.h` and upload again.
 - **Fill level.** Move your hand over the ultrasonic sensor. The distance changes.
+- **Lid light.** Open the lid or cover the KY-018 with your hand. Serial Monitor prints `lid: open`, and `lid: closed` a moment after closing. If a bright lamp keeps it `lid: open`, raise `LID_ADC_DELTA` in `config.h`.
+- **Slot sensor.** Hold your hand 5–10 cm in front of the KY-032. Serial Monitor prints `slot: parcel at slot`, and `slot: empty` when you move away. Flipped? Set `SLOT_ACTIVE_LOW 0` in `config.h`. Wrong range? Turn the KY-032 potentiometer.
 - **Servo.** Run these on C's laptop. The servo should move, and Serial Monitor prints `lock: unlock` or `lock: lock`:
 
   ```sh
@@ -162,7 +173,7 @@ If the ESP32 resets every time the servo moves, power the servo from a separate 
 
   If locked and unlocked come out backwards for your latch, swap `LOCK_ANGLE` and `UNLOCK_ANGLE` in `config.h`.
 
-## 6. Raspberry Pi Gateway (slot, MPU6050, camera, lock logic)
+## 6. Raspberry Pi Gateway (MPU6050, camera, lock logic)
 
 Use Raspberry Pi OS (Bookworm) and connect the Pi to the hotspot.
 
@@ -184,10 +195,9 @@ The table uses physical pin numbers. Pin 1 is the corner pin next to the SD card
 | MPU6050 | GND | pin 6 (GND) |
 | MPU6050 | SDA | pin 3 (GPIO2) |
 | MPU6050 | SCL | pin 5 (GPIO3) |
-| KY-032 IR (slot) | + | pin 17 (3.3 V) |
-| KY-032 | GND | pin 14 (GND) |
-| KY-032 | OUT | pin 13 (GPIO27). Leave the **EN jumper** on the module |
 | Camera | ribbon to the CSI port (Pi camera), or USB | |
+
+The lid and slot are not wired to the Pi. The KY-018 and KY-032 on the ESP32 report them on `parcelbox/node/lid` and `parcelbox/node/slot`, and the gateway forwards them as `parcelbox/gw/lid` and `parcelbox/gw/slot`.
 
 To check the MPU6050, run `i2cdetect -y 1`. It must show **68**.
 
@@ -215,7 +225,7 @@ python gateway/gateway.py --check
 
 `--check` saves one photo as `check.jpg` (open it and check the label would be readable), then prints the sensors every half second:
 
-- **Slot.** Put a hand in front of KY-032 and it should say `slot=1`. Turn its potentiometer to set the range (about 5–10 cm). If it's backwards, run `export SLOT_INVERT=1`.
+- **Lid and slot** are not checked here — the KY-018 and KY-032 on the ESP32 own them. Test them there (section 5); they reach the dashboard once both boards run with MQTT.
 - **Motion.** Tilt the board and `tilt` should rise above 15°.
 
 Then run it for real (Ctrl+C to stop):
@@ -225,29 +235,39 @@ export MQTT_HOST=LAPTOP_IP        # replace with C's laptop IP, for example 192.
 python gateway/gateway.py
 ```
 
-At start it calibrates the MPU6050, so **keep the box still for 2 seconds**.
+At start the gateway calibrates the MPU6050 and the ESP32 calibrates the KY-018, so **keep the box still and closed for 2 seconds**.
 
 ## 7. Build the box
 
-- **Lock.** Glue the servo inside the box, just under the lid edge. With the arm at `LOCK_ANGLE` it should sit under a tab (plastic or cardboard) glued to the lid, so the lid can't lift. At `UNLOCK_ANGLE` it should swing clear.
-- **Lid sensor.** Glue the magnet to the lid and KY-025 to the box wall, so they touch (or nearly touch) when the lid is closed.
-- **Slot sensor.** Mount KY-032 at the outside "drop zone", pointing outward, where a courier holds the parcel label.
-- **Camera.** Mount it looking at the same spot from about 20–30 cm away, with good light. OCR fails in the dark.
-- **Fill level.** Mount the ultrasonic inside, on the top of the box wall, pointing **down** at the floor. Measure the distance from the sensor to the floor in cm, and put it in `BOX_DEPTH_CM` (section 5).
-- **Temperature.** Put KY-013 inside the box.
-- **MPU6050.** Glue it flat to the inside wall or floor of the box, so it moves with the box.
-- **Boards.** Put the ESP32 inside the box. The Pi can sit next to the box, since it carries the camera and MPU6050 wires.
+The ESP32, the Pi and the sensors go back to the teacher, so **don't glue them**.
+Glue only your own things: the servo, the cardboard tab, the camera post and the cardboard wall.
+No glue doesn't mean everything goes on the floor. Many parts can sit on the floor of the electronics corner.
+The parts that must be high or outside sit in a cardboard holder that you glue to the box, or under masking tape. Both leave the part clean.
+Don't stick double-sided tape or Velcro on the boards or sensors.
+
+- **Electronics corner.** Glue a cardboard wall across the box, about 8 cm behind the front wall. Both boards, the power banks and the MPU6050 sit on the floor of this front strip, so parcels never land on them. Parcels go in the bigger part behind it.
+- **Lock.** Glue the servo inside the front wall, in the middle, just under the lid edge. With the arm at `LOCK_ANGLE` it should sit under a cardboard tab glued to the lid, so the lid can't lift. At `UNLOCK_ANGLE` it should swing clear.
+- **Lid sensor.** Glue a small cardboard pocket to the top of the front wall near the lid seam, and tape the KY-018 into it, so opening the lid lets light in and closing leaves it dark. Its wires go to the ESP32.
+- **Pi and camera.** The camera has to be outside to see the label, and its ribbon is only 20 cm. So the Pi can't lie on the floor itself. Set it on a small cardboard box (about 12 cm tall) at the right end of the electronics corner, with a strip of masking tape so it can't slide. Pass the ribbon through a thin slit near the top of the front wall. Glue a short post to the outside of the front wall so the camera sits about 8 cm above the top edge, looking down. Lay the camera face down on a cardboard tray glued to the post, with a hole for the lens, and hold it with a strip of masking tape. Keep tape off the lens. Don't fold the ribbon sharply.
+- **Drop zone.** Mark a square on the floor in front of the box with tape. The courier puts the parcel there with the label facing up, about 20 cm below the camera. Light the label well. OCR fails in the dark.
+- **Slot sensor.** Tape the KY-032 low on the outside of the front wall (about 6 cm up), pointing at the drop zone. Keep its two LEDs uncovered. Pass its wires through a small hole; they run to the ESP32.
+- **ESP32.** Lay its breadboard flat on the floor of the electronics corner, left half. If the breadboard is borrowed too, don't peel off its sticky back. The ultrasonic wires need about 22 cm to reach it, so join two jumpers and wrap the joint in tape.
+- **Fill level.** Cut two holes in a cardboard strip, so the ultrasonic's two round sensors push through and hold. Glue the strip to the top of the cardboard wall on the parcel side, pointing **down**. Measure the distance from the sensor to the floor in cm, and put it in `BOX_DEPTH_CM` (section 5).
+- **Temperature.** Tape the KY-013 low on the cardboard wall, on the parcel side. The boards and power banks warm up the electronics corner.
+- **MPU6050.** Lay it flat on the floor of the electronics corner and put masking tape over both ends, so it can't slide and moves with the box.
+- **Power.** A USB power bank on the corner floor can power the ESP32. The Pi needs a strong supply. Use its own charger through a small hole if you can, because a weak power bank makes it restart.
+- **Wires.** Each sensor connects only to its own board. Tape the wires flat to the walls, and wrap each jumper joint in tape so it can't slip off.
 
 ## 8. Full system test (this is also the video demo)
 
 Run all four pieces: the server (section 3, **without** the simulator), the vision service (section 4), the ESP32 (section 5) and the gateway (section 6).
 Then go through this list:
 
-1. **Right recipient:** hold a label with the owner name at the slot. Within about 10 seconds the dashboard shows the OCR text (OCR takes about 5 s per photo on a laptop CPU), the lock goes **UNLOCKED** and Events shows `unlocked`.
-2. Open the lid, put a parcel in and close the lid. The box locks itself, and Events shows `locked`.
-3. **Wrong recipient:** hold a label with another name. The box stays locked, and Events shows `denied_no_match`.
+1. **Right recipient:** put a parcel with the owner name on the drop zone, label facing up. Within about 10 seconds the dashboard shows the OCR text (OCR takes about 5 s per photo on a laptop CPU), the lock goes **UNLOCKED** and Events shows `unlocked`.
+2. Open the lid, put a parcel in and close the lid. The box locks itself about 3 seconds after the lid closes, and Events shows `locked`.
+3. **Wrong recipient:** do the same with another name on the label. The box stays locked, and Events shows `denied_no_match`.
 4. **No lid opened:** unlock with a right label but don't open the lid. It relocks after 30 s.
-5. **Box full:** put enough in that fill goes above 85 %, then hold a right label. Events shows `denied_full`.
+5. **Box full:** put enough in that fill goes above 85 %, then try a right label again. Events shows `denied_full`.
 6. **Theft:** tilt or lift the box. Theft alarm turns red, and Events shows `theft_alarm`.
 
 If a step fails, see **Troubleshooting** at the bottom.
@@ -256,7 +276,7 @@ If a step fails, see **Troubleshooting** at the bottom.
 
 1. Make **at least 40 labels**: 20 with the owner name (some English, some Thai, some printed, some hand-written) and 20 with other names.
    Include hard cases on purpose, such as a blurry label, one far away, one in dim light, one tilted, one crumpled or one half covered. Those become your "unsuccessful cases".
-2. Take the photos with the **real box camera**. Run the full system and hold each label at the slot.
+2. Take the photos with the **real box camera**. Run the full system and put each label face up on the drop zone.
    Every photo is saved on C's laptop in `vision/captures/`.
 3. Copy the photos into `eval/images/` and create `eval/images/labels.csv`:
 
@@ -318,11 +338,14 @@ Copy the text from [`slides-content.md`](slides-content.md) into the course temp
 | ESP32 stuck at `wifi...` | Hotspot must be 2.4 GHz. Check the SSID and password in `config.h` |
 | ESP32 or gateway: `mqtt failed` | Wrong `LAPTOP_IP` (it can change, so check it again on C's laptop), C's laptop is on a different network, or a firewall blocks port 1883 |
 | Dashboard is empty | Is anything publishing? Run the `mosquitto_sub` command (section 3). Check `docker compose -f server/docker-compose.yml logs telegraf` |
-| Nothing happens at the slot | Watch `slot=` in `gateway.py --check` and turn KY-032's potentiometer |
+| Nothing happens at the slot | Watch `slot` in the ESP32 Serial Monitor and turn KY-032's potentiometer (target 5–10 cm) |
+| `slot` backwards | Set `SLOT_ACTIVE_LOW 0` in `config.h` and reflash |
+| `lid: open` never clears | A lamp shines into the box, or `LID_ADC_DELTA` is too low — raise it in `config.h` |
+| Lid never shows `lid: open` | KY-018 sees the same light either way — aim it at the lid seam, add light, or set `LID_ADC_BASELINE` to the closed-box ADC count |
+| Box locks while the lid is still open | The KY-018 read dark for 3 s, for example under a shadow. Keep the room bright, or raise `LID_CLOSED_SECONDS` (default 3) on the Pi before you start the gateway. It must be longer than the 2 s between the ESP32's lid readings |
+| Box never locks after a delivery | The KY-018 still sees light with the lid closed. Cover light leaks and the boards' LEDs inside the box |
 | Box never unlocks | Check the vision terminal: is the owner name in the OCR text, and is `OWNER_KEYWORDS` set? |
 | OCR text is garbage | Better light, camera closer, bigger/bolder label text |
 | `gemini failed: 429` | Free-tier rate limit. Wait a minute. The lock still works without Gemini |
 | ESP32 resets when the servo moves | Power the servo from a separate 5 V supply with a shared GND |
 | Gateway prints `imu read failed` | An MPU6050 wire is loose. The box keeps working, but theft detection is off until you fix the wire |
-| Box locks while the lid is still open | The light sensor read dark for 3 s, for example under a shadow. Keep the room bright, or raise `LID_CLOSED_SECONDS` (default 3) before you start the gateway. It must be longer than the time between the ESP32's lid readings |
-| Box never locks after a delivery | The light sensor still sees light with the lid closed. Cover light leaks and the boards' LEDs inside the box |
