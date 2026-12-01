@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Parcel Box</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1d6fd8">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Parcel Box">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<style>
+:root {
+  --bg: #f4f6f9; --card: #fff; --fg: #17202a; --muted: #5c6773; --line: #dde2e8;
+  --accent: #1d6fd8; --ok: #1b8a4b; --bad: #c9362b; --warn: #b26a00;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1419; --card: #1a2128; --fg: #e8edf2; --muted: #98a4b0; --line: #2c3640;
+    --accent: #5aa2ff; --ok: #4cc47f; --bad: #ff7468; --warn: #f0b252;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg); color: var(--fg);
+  font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Thai", "Noto Sans", sans-serif;
+  padding: 12px max(16px, env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  overflow-wrap: anywhere;
+}
+main { max-width: 480px; margin: 0 auto; display: grid; gap: 12px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+h1 { font-size: 1.25rem; margin: 0; }
+h2 { font-size: 0.8rem; margin: 0 0 8px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+#conn { font-size: 0.85rem; padding: 4px 10px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
+#conn.up { color: var(--ok); border-color: var(--ok); }
+#conn.down { color: var(--warn); border-color: var(--warn); }
+#approval { border-color: var(--accent); border-width: 2px; }
+#approval img { display: block; width: 100%; max-height: 50vh; object-fit: contain; border-radius: 10px; background: #000; margin-bottom: 10px; }
+#ocr { font-size: 1.15rem; font-weight: 600; margin: 0 0 4px; white-space: pre-wrap; }
+#caption { margin: 0 0 8px; color: var(--muted); }
+#countdown { font-variant-numeric: tabular-nums; color: var(--warn); font-weight: 600; margin: 0 0 12px; }
+.buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+button {
+  min-height: 64px; border: 0; border-radius: 12px; font: inherit; font-size: 1.1rem; font-weight: 700;
+  color: #fff; cursor: pointer; touch-action: manipulation;
+}
+#open { background: var(--ok); }
+#deny { background: var(--bad); }
+button:disabled { opacity: 0.4; cursor: default; }
+#result { font-size: 1.2rem; font-weight: 700; text-align: center; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.grid div { background: var(--bg); border-radius: 10px; padding: 8px 10px; }
+.grid b { display: block; font-size: 1.15rem; }
+.grid span { font-size: 0.8rem; color: var(--muted); }
+.alarm { color: var(--bad); }
+ul { list-style: none; margin: 0; padding: 0; }
+li { display: flex; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); }
+li:first-child { border-top: 0; }
+li time { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Parcel Box</h1><span id="conn" class="down">connecting</span></header>
+
+  <section id="approval" class="card" hidden>
+    <h2>Delivery waiting</h2>
+    <img id="photo" alt="Parcel label photo">
+    <p id="ocr"></p>
+    <p id="caption" hidden></p>
+    <p id="countdown"></p>
+    <div class="buttons">
+      <button id="open" type="button">Open box</button>
+      <button id="deny" type="button">Keep locked</button>
+    </div>
+  </section>
+
+  <section id="resultCard" class="card" hidden><p id="result"></p></section>
+
+  <section class="card">
+    <h2>Status</h2>
+    <div class="grid">
+      <div><b id="lock">-</b><span>Lock</span></div>
+      <div><b id="lid">-</b><span>Lid</span></div>
+      <div><b id="fill">-</b><span>Fill</span></div>
+      <div><b id="temp">-</b><span>Temperature</span></div>
+      <div><b id="alarm">-</b><span>Theft alarm</span></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Recent events</h2>
+    <ul id="events"><li>No events yet</li></ul>
+  </section>
+</main>
+
+<script src="mqtt-5.10.1.min.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const RESULTS = {
+  approved: 'Opened',
+  denied: 'Kept locked',
+  timeout: 'No answer, kept locked',
+  full: 'Box is full',
+};
+const EVENT_LABELS = {
+  unlocked: 'Unlocked', locked: 'Locked', denied_no_match: 'Denied, no match', denied_full: 'Denied, box full',
+  theft_alarm: 'Theft alarm', vision_timeout: 'Vision timeout', approval_requested: 'Approval requested',
+  denied_by_owner: 'Denied by owner', approval_timeout: 'Approval timed out',
+};
+const events = [];
+let deadline = 0;
+let lastSince = null;
+let resultTimer;
+
+const client = mqtt.connect(`ws://${location.hostname}:9001`, { reconnectPeriod: 2000 });
+const setConn = (text, cls) => { $('conn').textContent = text; $('conn').className = cls; };
+client.on('connect', () => {
+  setConn('connected', 'up');
+  client.subscribe(['parcelbox/gw/approval', 'parcelbox/node/#', 'parcelbox/gw/motion', 'parcelbox/gw/event']);
+});
+client.on('reconnect', () => setConn('reconnecting', 'down'));
+client.on('offline', () => setConn('reconnecting', 'down'));
+client.on('close', () => setConn('reconnecting', 'down'));
+
+client.on('message', (topic, payload, packet) => {
+  let d;
+  try { d = JSON.parse(payload.toString()); } catch { return; }
+  if (!d || typeof d !== 'object') return;
+  const handler = HANDLERS[topic];
+  if (handler) handler(d, packet.retain);
+});
+
+const HANDLERS = {
+  'parcelbox/gw/approval': (d, sentBeforeSubscribing) => {
+    if (d.pending) showRequest(d);
+    else if (sentBeforeSubscribing) hideApproval();
+    else showResult(d.result);
+  },
+  'parcelbox/node/lock': (d) => { $('lock').textContent = d.locked ? 'Locked' : 'Unlocked'; },
+  'parcelbox/node/lid': (d) => { $('lid').textContent = d.open ? 'Open' : 'Closed'; },
+  'parcelbox/node/fill': (d) => { $('fill').textContent = `${Math.round(d.fill_pct)}%`; },
+  'parcelbox/node/env': (d) => { $('temp').textContent = `${Number(d.temp_c).toFixed(1)} °C`; },
+  'parcelbox/gw/motion': (d) => {
+    const el = $('alarm');
+    el.textContent = d.alarm ? 'ALARM' : 'Off';
+    el.className = d.alarm ? 'alarm' : '';
+  },
+  'parcelbox/gw/event': (d) => addEvent(d.event),
+};
+
+function showRequest(d) {
+  clearTimeout(resultTimer);
+  $('resultCard').hidden = true;
+  $('photo').hidden = !d.photo;
+  if (d.photo) $('photo').src = `data:image/jpeg;base64,${d.photo}`;
+  $('ocr').textContent = d.ocr_text || '';
+  $('caption').textContent = d.caption || '';
+  $('caption').hidden = !d.caption;
+  // A retained message replays on every reconnect, so only a new `since` is a new request.
+  if (d.since !== lastSince) {
+    lastSince = d.since;
+    // Count down on the phone's clock: the Pi has no clock battery and can be minutes off.
+    deadline = Date.now() + d.timeout_s * 1000;
+    $('open').disabled = $('deny').disabled = false;
+    if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+  }
+  $('approval').hidden = false;
+  tick();
+}
+
+function hideApproval() {
+  deadline = 0;
+  $('approval').hidden = true;
+  $('resultCard').hidden = true;
+}
+
+function showResult(result) {
+  hideApproval();
+  const text = RESULTS[result];
+  if (!text) return;
+  $('result').textContent = text;
+  $('resultCard').hidden = false;
+  clearTimeout(resultTimer);
+  resultTimer = setTimeout(() => { $('resultCard').hidden = true; }, 5000);
+}
+
+function answer(choice) {
+  $('open').disabled = $('deny').disabled = true;
+  client.publish('parcelbox/cmd/approve', choice, { qos: 1 });
+}
+$('open').onclick = () => answer('approve');
+$('deny').onclick = () => answer('deny');
+
+function tick() {
+  if (!deadline) return;
+  const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+  $('countdown').textContent = `${left} s left to answer`;
+  if (!left) $('open').disabled = $('deny').disabled = true;
+}
+setInterval(tick, 500);
+
+function addEvent(name) {
+  if (!name) return;
+  events.unshift({ t: new Date(), name });
+  events.length = Math.min(events.length, 10);
+  const ul = $('events');
+  ul.replaceChildren(...events.map((e) => {
+    const li = document.createElement('li');
+    const time = document.createElement('time');
+    time.textContent = e.t.toLocaleTimeString([], { hour12: false });
+    li.append(time, EVENT_LABELS[e.name] || e.name);
+    return li;
+  }));
+}
+</script>
+</body>
+</html>

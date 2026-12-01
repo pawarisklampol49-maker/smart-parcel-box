@@ -11,6 +11,7 @@ class Config:
     tilt_alarm_deg: float = 15
     accel_alarm_g: float = 0.35
     lid_closed_seconds: float = 3
+    approval_timeout: float = 60
 
 
 @dataclass(frozen=True)
@@ -30,7 +31,12 @@ class Unlocked:
     closed_since: float | None = None
 
 
-State = Idle | AwaitingVision | Unlocked
+@dataclass(frozen=True)
+class AwaitingApproval:
+    since: float
+
+
+State = Idle | AwaitingVision | AwaitingApproval | Unlocked
 
 
 @dataclass(frozen=True)
@@ -64,6 +70,12 @@ class Motion:
 @dataclass(frozen=True)
 class Vision:
     match: bool
+    text: str = ""
+
+
+@dataclass(frozen=True)
+class Owner:
+    approve: bool
 
 
 @dataclass(frozen=True)
@@ -71,7 +83,7 @@ class Tick:
     pass
 
 
-Input = Slot | Fill | Lid | Motion | Vision | Tick
+Input = Slot | Fill | Lid | Motion | Vision | Owner | Tick
 
 
 @dataclass(frozen=True)
@@ -87,11 +99,18 @@ class Command:
 @dataclass(frozen=True)
 class Event:
     name: Literal[
-        "unlocked", "locked", "denied_no_match", "denied_full", "theft_alarm", "vision_timeout"
+        "unlocked", "locked", "denied_no_match", "denied_full", "theft_alarm", "vision_timeout",
+        "approval_requested", "denied_by_owner", "approval_timeout",
     ]
 
 
-Action = Capture | Command | Event
+@dataclass(frozen=True)
+class Approval:
+    pending: bool
+    result: Literal["", "approved", "denied", "timeout", "full"] = ""
+
+
+Action = Capture | Command | Event | Approval
 
 
 def step(m: Machine, event: Input, now: float, cfg: Config) -> tuple[Machine, list[Action]]:
@@ -107,14 +126,28 @@ def step(m: Machine, event: Input, now: float, cfg: Config) -> tuple[Machine, li
             if rising and isinstance(state, Idle):
                 return replace(m, slot_present=present, state=AwaitingVision(now)), [Capture()]
             return replace(m, slot_present=present), []
-        case Vision(match=matched) if isinstance(state, AwaitingVision):
+        case Vision(match=matched, text=text) if isinstance(state, AwaitingVision):
             if not matched:
+                if text.strip():
+                    return (
+                        replace(m, state=AwaitingApproval(now)),
+                        [Approval(True), Event("approval_requested")],
+                    )
                 return replace(m, state=Idle()), [Event("denied_no_match")]
             if m.fill_pct >= cfg.full_pct:
                 return replace(m, state=Idle()), [Event("denied_full")]
             return (
                 replace(m, state=Unlocked(now, lid_opened=False)),
                 [Command("unlock"), Event("unlocked")],
+            )
+        case Owner(approve=approved) if isinstance(state, AwaitingApproval):
+            if not approved:
+                return replace(m, state=Idle()), [Approval(False, "denied"), Event("denied_by_owner")]
+            if m.fill_pct >= cfg.full_pct:
+                return replace(m, state=Idle()), [Approval(False, "full"), Event("denied_full")]
+            return (
+                replace(m, state=Unlocked(now, lid_opened=False)),
+                [Approval(False, "approved"), Command("unlock"), Event("unlocked")],
             )
         case Lid(open=lid_open) if isinstance(state, Unlocked):
             if lid_open:
@@ -124,6 +157,8 @@ def step(m: Machine, event: Input, now: float, cfg: Config) -> tuple[Machine, li
         case Tick():
             if isinstance(state, AwaitingVision) and now - state.since >= cfg.vision_timeout:
                 return replace(m, state=Idle()), [Event("vision_timeout")]
+            if isinstance(state, AwaitingApproval) and now - state.since >= cfg.approval_timeout:
+                return replace(m, state=Idle()), [Approval(False, "timeout"), Event("approval_timeout")]
             if isinstance(state, Unlocked):
                 held = state.closed_since is not None and now - state.closed_since >= cfg.lid_closed_seconds
                 relock = not state.lid_opened and now - state.since >= cfg.relock_seconds

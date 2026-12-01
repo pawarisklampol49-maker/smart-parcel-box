@@ -13,6 +13,7 @@ Objectives:
 1. Reduce parcel theft at the door.
 2. Accept a delivery with no app or code for the courier. The box reads the label.
 3. Show the owner live and past box data: lock, lid, fill level, temperature, and every delivery photo.
+4. Let the owner approve, from a phone, a parcel for a name that is not on the allow list.
 
 SDGs:
 
@@ -33,12 +34,13 @@ Explanation:
 - Both boards talk only through the **MQTT broker** (Mosquitto) on the server laptop.
 - On the server, **Telegraf** copies the readings into **InfluxDB**, and **Grafana** shows them.
 - The **vision service** reads each photo with EasyOCR and asks Gemini for a caption.
+- The **phone app** is a web page that Mosquitto serves on port 9001. It shows live status and asks the owner about a label with an unknown name.
 
 Discussion:
 
 - MQTT decouples the parts. Each board works on its own, and you can restart the server without reflashing anything.
 - The vision service runs on the laptop, not on the Pi. EasyOCR needs PyTorch, which is too slow on a Pi.
-- Only the gateway decides when to lock or unlock. One decision maker means two parts can never send opposite commands.
+- Only the gateway decides when to lock or unlock. One decision maker means two parts can never send opposite commands. The phone app only answers the gateway's question. It never moves the servo itself.
 - The unlock decision uses OCR only. If the internet or Gemini is down, the box still works.
 
 ## 14.3 Input and output
@@ -51,6 +53,7 @@ Discussion:
 | Box tilted or lifted | MPU6050 (I2C) | `theft_alarm` event on the dashboard |
 | Free space | Ultrasonic | Fill gauge. The box refuses parcels above 85 % |
 | Temperature | KY-013 | Temperature chart |
+| Owner's tap | Phone app (Open box / Keep locked) | Servo unlocks for a name not on the allow list |
 | Delivery photo | Camera + Gemini | Caption in the dashboard table |
 
 ## 14.4 Strengths and limitations
@@ -62,6 +65,7 @@ Strengths:
 - It reads Thai and English labels.
 - It keeps working without the internet. Only the Gemini caption needs it.
 - The dashboard keeps the full history of every reading and every decision.
+- A parcel for a name not on the allow list doesn't simply fail. The owner can let it in from the phone.
 
 Limitations:
 
@@ -72,13 +76,15 @@ Limitations:
 - The KY-018 can mistake a shadow over the open lid for a closed lid, so the gateway waits 3 s of darkness before it locks. In a dark room, an open lid looks closed.
 - MQTT has no password or encryption. This setup is for a demo on a private network only.
 - The server laptop must stay on.
+- The phone app has no login. Anyone on the same Wi-Fi could open it and approve a parcel.
+- For an unknown name, the courier waits up to 60 s for the owner's answer.
 
 ## 14.5 Comparison with commercial products
 
 | | This project | Smart delivery box (for example Yale Smart Delivery Box) | Shared parcel lockers (station lockers) | Doorbell camera (for example Ring) |
 |---|---|---|---|---|
 | Keeps the parcel locked | Yes | Yes | Yes | No |
-| Checks who the parcel is for | Yes, OCR on the label | No | Yes, through the courier's system | No |
+| Checks who the parcel is for | Yes, OCR on the label, and the owner approves unknown names from a phone | No | Yes, through the courier's system | No |
 | Courier needs an app or code | No | No | Yes | No |
 | Detects theft of the box | Yes, tilt and lift | No | Fixed in place | Records video only |
 | Fill level and temperature | Yes | No | No | No |
@@ -126,7 +132,7 @@ The vision service saves every photo in `vision/captures/`. Show 2 or 3 of them.
 ## 7.1 Image processing with a pretrained model
 
 EasyOCR is a pretrained deep-learning text reader. It reads Thai and English text on the shipping label.
-The service removes spaces, changes the text to upper case, and checks if it contains an owner name from `OWNER_KEYWORDS`.
+The service removes spaces, changes the text to upper case, and checks if it contains a name from the allow list (`OWNER_KEYWORDS`).
 
 ## 7.2 AI service
 
@@ -135,8 +141,9 @@ The caption appears in the dashboard's vision table, so the owner knows what was
 
 ## 8. The image result changes the system
 
-- If the OCR text names the owner and the box is below 85 % full, the gateway sends `unlock` to the servo.
-- If the label names someone else, the box stays locked, and the dashboard shows `denied_no_match`.
+- If the OCR text contains a name from the allow list and the box is below 85 % full, the gateway sends `unlock` to the servo.
+- If the text names someone else, the box stays locked and the gateway asks the owner on the phone app, with the photo. **Open box** unlocks it. **Keep locked**, or no answer within 60 s, keeps it locked (`denied_by_owner` or `approval_timeout`).
+- If the photo has no readable text, the box stays locked, and the dashboard shows `denied_no_match`.
 - Every result is stored in InfluxDB and shown on the dashboard.
 
 ## 9.1 Quantitative evaluation
@@ -175,14 +182,16 @@ For each failure, say why it failed, for example blur, glare, a small font, or a
 | `parcelbox/gw/slot` | Pi, from the node | Object at the slot, forwarded |
 | `parcelbox/gw/motion` | Pi, MPU6050 | Acceleration, tilt, theft alarm |
 | `parcelbox/gw/snapshot` | Pi, camera | JPEG photo for the vision service |
-| `parcelbox/gw/event` | Pi, state machine | Decisions: unlocked, locked, denied, theft alarm |
+| `parcelbox/gw/event` | Pi, state machine | Decisions: unlocked, locked, denied, approval requested, theft alarm |
+| `parcelbox/gw/approval` | Pi, state machine | A delivery waiting for the owner: photo, OCR text and countdown. Retained, so a phone that opens late still sees it |
+| `parcelbox/cmd/approve` | Phone app | The owner's answer: `approve` or `deny` |
 | `parcelbox/vision/result` | Vision service | OCR text, owner match, Gemini caption, timings |
 
 AI in the system: EasyOCR and Gemini run in the vision service, which subscribes to `parcelbox/gw/snapshot` and publishes `parcelbox/vision/result`.
 
 ## 11. Server
 
-On-premise. The message queue (Mosquitto), Telegraf, InfluxDB and Grafana run as Docker containers on the team's laptop.
+On-premise. The message queue (Mosquitto), Telegraf, InfluxDB and Grafana run as Docker containers on the team's laptop. Mosquitto also serves the phone app and MQTT over WebSockets on port 9001.
 `docker compose up -d` in `server/` starts all four from `docker-compose.yml`. The ESP32 and the Pi connect to the laptop's IP address on port 1883.
 
 ## 12. Time-series database
@@ -205,3 +214,4 @@ Grafana refreshes every 5 seconds.
 - **Real-time row.** Temperature now, fill gauge, lock, lid, parcel at the slot, and theft alarm.
 - **History.** Temperature, fill level, and tilt charts, plus a lid, slot and lock timeline. Use the time picker to look back hours or days.
 - **Tables.** The last 50 vision results (OCR text, match, Gemini caption, timings) and the last 50 events.
+- **Phone app.** `http://LAPTOP_IP:9001` shows the same live status on the owner's phone, and the approval card when a delivery waits.
