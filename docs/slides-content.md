@@ -31,7 +31,7 @@ Use the diagram [`architecture.png`](architecture.png).
 Explanation:
 
 - The **Sensor Node** (ESP32-S3) is inside the box. It reads the temperature (KY-013), the lid light (KY-018) and the parcel-inside sensor (KY-033 IR, on the floor). It moves nothing.
-- The **Gateway** (Raspberry Pi) reads the HC-SR04 ultrasonic outside the box (someone nearby), the tilt sensor (MPU6050 over I2C) and the camera inside the box. 1.5 s after the KY-033 sees a new parcel, it photographs the label. It drives the servo lock, receives the lid and parcel-inside states from the Sensor Node and runs the lock state machine.
+- The **Gateway** (Raspberry Pi) reads the HC-SR04 ultrasonic outside the box (someone nearby), the tilt sensor (MPU6050 over I2C) and the camera inside the box. As soon as the KY-033 sees a new parcel, it photographs the label. It drives the servo lock, receives the lid and parcel-inside states from the Sensor Node and runs the lock state machine.
 - Both boards talk only through the **MQTT broker** (Mosquitto) on the server laptop.
 - On the server, **Telegraf** copies the readings into **InfluxDB**, and **Grafana** shows them.
 - The **vision service** reads each photo with EasyOCR, marks whether the name is on the allow list, and asks Gemini for a caption.
@@ -51,7 +51,7 @@ Discussion:
 | Input | Sensor or source | Output it drives |
 |---|---|---|
 | Someone at the box | HC-SR04 ultrasonic outside the box, within 20 cm | **Someone nearby** Yes or No on the dashboard and both phone apps |
-| Parcel put in the box | KY-033 IR on the floor | Camera inside takes a photo 1.5 s later. **Parcel inside** Yes on the dashboard and both phone apps |
+| Parcel put in the box | KY-033 IR on the floor | Camera inside takes a photo at once. **Parcel inside** Yes on the dashboard and both phone apps |
 | Label text | Camera + EasyOCR | **Parcel arrived** alert on the phone with the name, marked on or not on the allow list |
 | Lid closed on a parcel | KY-018 light sensor dark for 3 s, KY-033 sees a parcel | Servo locks |
 | Parcel taken out | KY-033 sees nothing, lid closed | Box stays unlocked |
@@ -135,7 +135,7 @@ The box stays unlocked while it is empty. The servo locks when a parcel is insid
 
 ## 6. Camera
 
-The camera sits inside the box, at the top of a wall, and looks down at the floor where the KY-033 lies. The courier puts the parcel in with the label facing up. 1.5 s after the KY-033 first sees it, the gateway takes one photo and publishes the JPEG on `parcelbox/gw/snapshot`. The lid is still open then, so the camera has light. The next photo needs the box to be emptied first.
+The camera sits inside the box, at the top of a wall, and looks down at the floor where the KY-033 lies. The courier puts the parcel in with the label facing up. As soon as the KY-033 first sees it, the gateway takes one photo and publishes the JPEG on `parcelbox/gw/snapshot`. The lid is still open then, so the camera has light. The next photo needs the box to be emptied first.
 The vision service saves every photo in `vision/captures/`. Show 2 or 3 of them.
 
 ## 7.1 Image processing with a pretrained model

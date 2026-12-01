@@ -12,7 +12,7 @@ class Config:
     tilt_alarm_deg: float = 15
     accel_alarm_g: float = 0.35
     lid_closed_seconds: float = 3
-    capture_delay: float = 1.5
+    capture_delay: float = 0
 
 
 @dataclass(frozen=True)

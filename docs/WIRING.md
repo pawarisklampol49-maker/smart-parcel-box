@@ -106,7 +106,7 @@ The MPU6050 connects with 4 female–female jumpers **directly to the header** (
 
 **The HC-SR04 tells that someone is near.** Someone within `SLOT_NEAR_CM` (20 cm) counts as nearby, and as gone again at `SLOT_FAR_CM` (30 cm) or more. With nobody there it reads well over 50 cm. The gateway publishes `parcelbox/gw/slot` (`{"present": 0|1, "distance_cm": number}`). It is status only. It takes no photo and never locks or unlocks the box. The pins are settings too, `SLOT_TRIG_PIN` (17) and `SLOT_ECHO_PIN` (4).
 
-**The camera is inside the box.** When the KY-033 first sees a parcel, the gateway waits `CAPTURE_DELAY` (1.5 s) and takes one photo while the lid is still open.
+**The camera is inside the box.** When the KY-033 first sees a parcel, the gateway takes one photo at once, while the lid is still open. `CAPTURE_DELAY` (0 s by default) can add a wait.
 
 **The lid and the parcel-inside sensor are not wired to the Pi.** The KY-018 on the ESP32 reports the lid on `parcelbox/node/lid`, and the gateway forwards it as `parcelbox/gw/lid`. The KY-033 on the ESP32 reports whether a parcel is inside on `parcelbox/node/tracking`.
 
