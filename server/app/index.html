@@ -137,8 +137,11 @@ client.on('message', (topic, payload, packet) => {
 });
 
 const HANDLERS = {
-  // A retained result belongs to an earlier delivery, so opening the app only hides the card.
-  'parcelbox/gw/approval': (d, retained) => (d.pending ? showRequest(d) : showResult(retained ? '' : d.result)),
+  'parcelbox/gw/approval': (d, sentBeforeSubscribing) => {
+    if (d.pending) showRequest(d);
+    else if (sentBeforeSubscribing) hideApproval();
+    else showResult(d.result);
+  },
   'parcelbox/node/lock': (d) => { $('lock').textContent = d.locked ? 'Locked' : 'Unlocked'; },
   'parcelbox/node/lid': (d) => { $('lid').textContent = d.open ? 'Open' : 'Closed'; },
   'parcelbox/node/fill': (d) => { $('fill').textContent = `${Math.round(d.fill_pct)}%`; },
@@ -171,11 +174,16 @@ function showRequest(d) {
   tick();
 }
 
-function showResult(result) {
+function hideApproval() {
   deadline = 0;
   $('approval').hidden = true;
+  $('resultCard').hidden = true;
+}
+
+function showResult(result) {
+  hideApproval();
   const text = RESULTS[result];
-  if (!text) { $('resultCard').hidden = true; return; }
+  if (!text) return;
   $('result').textContent = text;
   $('resultCard').hidden = false;
   clearTimeout(resultTimer);
