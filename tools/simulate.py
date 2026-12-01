@@ -32,7 +32,7 @@ while not args.seconds or time.time() - start < args.seconds:
     present, locked, lid = int(phase in (2, 3)), int(not (ok and 4 <= phase <= 8)), int(ok and phase in (6, 7))
     pub("parcelbox/gw/slot", {"present": present})
     pub("parcelbox/node/lock", {"locked": locked})
-    pub("parcelbox/gw/lid", {"open": lid})
+    pub("parcelbox/node/lid", {"open": lid})
     if phase == 3:
         ok = random.random() < 0.8
         pub("parcelbox/vision/result", {"match": int(ok), "is_parcel": 1, "ocr_ms": random.randint(400, 900), "ai_ms": random.randint(800, 2000),
