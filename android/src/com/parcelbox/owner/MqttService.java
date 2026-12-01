@@ -6,6 +6,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.os.Build;
@@ -32,14 +33,13 @@ import java.util.UUID;
 public class MqttService extends Service implements MqttCallbackExtended {
     static final String ACTION_START = "com.parcelbox.owner.START";
     static final String ACTION_STOP = "com.parcelbox.owner.STOP";
-    static final String ACTION_APPROVE = "com.parcelbox.owner.APPROVE";
-    static final String ACTION_DENY = "com.parcelbox.owner.DENY";
     static final String PREFS = "parcelbox";
     static final String PREF_BROKER = "broker";
+    private static final String PREF_ANNOUNCED = "announced_since";
     static final String TOPIC_FACE_IN = "parcelbox/owner/face";
 
-    private static final String T_APPROVAL = "parcelbox/gw/approval";
-    private static final String T_APPROVE_CMD = "parcelbox/cmd/approve";
+    private static final String T_PARCEL = "parcelbox/gw/parcel";
+    private static final String T_SLOT = "parcelbox/gw/slot";
     private static final String T_LOCK = "parcelbox/node/lock";
     private static final String T_LID = "parcelbox/node/lid";
     private static final String T_INSIDE = "parcelbox/node/inside";
@@ -53,12 +53,10 @@ public class MqttService extends Service implements MqttCallbackExtended {
     private static final String CH_ALERT = "alert";
     private static final int ID_FOREGROUND = 1;
     private static final int ID_ALERT = 2;
-    private static final int ID_RESULT = 3;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private MqttConnectOptions options;
     private NotificationManager nm;
-    private long lastSince = -1;
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -78,14 +76,6 @@ public class MqttService extends Service implements MqttCallbackExtended {
             stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf();
             return START_NOT_STICKY;
-        }
-        if (ACTION_APPROVE.equals(action) || ACTION_DENY.equals(action)) {
-            if (State.client == null) {
-                stopSelf();
-            } else {
-                publishAnswer(ACTION_APPROVE.equals(action) ? "approve" : "deny");
-            }
-            return START_STICKY;
         }
 
         nm.createNotificationChannel(new NotificationChannel(CH_LISTEN, "Listening", NotificationManager.IMPORTANCE_LOW));
@@ -114,9 +104,8 @@ public class MqttService extends Service implements MqttCallbackExtended {
         MqttAsyncClient c = State.client;
         State.client = null;
         State.status = "Stopped";
-        State.request = null;
+        State.parcel = null;
         State.changed();
-        nm.cancel(ID_ALERT);
         if (c != null) {
             new Thread(() -> {
                 try { c.disconnect().waitForCompletion(2000); } catch (MqttException ignored) { }
@@ -172,8 +161,8 @@ public class MqttService extends Service implements MqttCallbackExtended {
         State.changed();
         try {
             State.client.subscribe(
-                    new String[] {T_APPROVAL, T_LOCK, T_FACE_OUT, T_LID, T_INSIDE, T_TRACKING, T_ENV, T_MOTION, T_EVENT},
-                    new int[] {1, 1, 1, 1, 1, 1, 1, 1, 1});
+                    new String[] {T_PARCEL, T_SLOT, T_LOCK, T_FACE_OUT, T_LID, T_INSIDE, T_TRACKING, T_ENV, T_MOTION, T_EVENT},
+                    new int[] {1, 1, 1, 1, 1, 1, 1, 1, 1, 1});
         } catch (MqttException e) {
             State.status = "Subscribe failed";
             State.changed();
@@ -198,8 +187,11 @@ public class MqttService extends Service implements MqttCallbackExtended {
             return;
         }
         switch (topic) {
-            case T_APPROVAL:
-                onApproval(o, message.isRetained());
+            case T_PARCEL:
+                onParcel(o);
+                break;
+            case T_SLOT:
+                State.near = o.optInt("present", -1);
                 break;
             case T_LOCK:
                 State.locked = o.optInt("locked", -1);
@@ -228,84 +220,48 @@ public class MqttService extends Service implements MqttCallbackExtended {
         State.changed();
     }
 
-    private void onApproval(JSONObject o, boolean retained) {
-        if (o.optInt("pending") == 1) {
-            long since = o.optLong("since");
-            // The retained message replays on every reconnect, so only a new `since` is a new request.
-            if (since == lastSince) return;
-            lastSince = since;
-            Bitmap photo = null;
-            String b64 = o.optString("photo");
-            if (!b64.isEmpty()) photo = Img.decodeUpright(Base64.decode(b64, Base64.DEFAULT), 1024);
-            // The Pi clock can be minutes off, so count from when the phone received it.
-            long now = System.currentTimeMillis();
-            State.Request r = new State.Request(since, o.optString("ocr_text"), o.optString("caption"), photo,
-                    now, now + o.optInt("timeout_s", 30) * 1000L);
-            State.request = r;
-            State.result = "";
-            postAlert(r);
+    private void onParcel(JSONObject o) {
+        if (o.optInt("inside") != 1) {
+            State.parcel = null;
+            nm.cancel(ID_ALERT);
             return;
         }
-        State.request = null;
-        nm.cancel(ID_ALERT);
-        if (retained) return;
-        String text = resultText(o.optString("result"));
-        if (text == null) return;
-        State.result = text;
-        nm.notify(ID_RESULT, new Notification.Builder(this, CH_LISTEN)
-                .setSmallIcon(R.drawable.ic_stat_box)
-                .setColor(getColor(R.color.notification_accent))
-                .setContentTitle("Parcel Box")
-                .setContentText(text)
-                .setContentIntent(openApp())
-                .setAutoCancel(true)
-                .setTimeoutAfter(15000)
-                .build());
+        State.Parcel p = new State.Parcel(o.optString("ocr_text"), o.optInt("match") == 1, photo(o.optString("photo")));
+        State.parcel = p;
+        // gw/parcel is retained and replays on every connect, so announce each `since` once, across restarts too.
+        long since = o.optLong("since");
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        if (prefs.getLong(PREF_ANNOUNCED, -1) == since) return;
+        prefs.edit().putLong(PREF_ANNOUNCED, since).apply();
+        postAlert(p);
     }
 
-    private static String resultText(String result) {
-        switch (result) {
-            case "approved": return "Opened";
-            case "denied": return "Kept locked";
-            case "timeout": return "No answer, kept locked";
-            case "full": return "Box is full";
-            default: return null;
+    private static Bitmap photo(String b64) {
+        if (b64.isEmpty()) return null;
+        try {
+            return Img.decodeUpright(Base64.decode(b64, Base64.DEFAULT), 1024);
+        } catch (IllegalArgumentException e) {
+            return null;
         }
     }
 
-    private void postAlert(State.Request r) {
-        String text = !r.ocr.isEmpty() ? r.ocr : !r.caption.isEmpty() ? r.caption : "A name not on your list";
+    private void postAlert(State.Parcel p) {
         Notification.Builder b = new Notification.Builder(this, CH_ALERT)
                 .setSmallIcon(R.drawable.ic_stat_box)
                 .setColor(getColor(R.color.notification_accent))
-                .setContentTitle("Delivery waiting")
-                .setContentText(text)
+                .setContentTitle("Parcel arrived")
+                .setContentText(p.name())
                 .setContentIntent(openApp())
-                .addAction(new Notification.Action.Builder(null, "Allow", answerIntent(ACTION_APPROVE)).build())
-                .addAction(new Notification.Action.Builder(null, "Deny", answerIntent(ACTION_DENY)).build());
-        if (r.photo != null) {
-            b.setLargeIcon(r.photo);
-            b.setStyle(new Notification.BigPictureStyle().bigPicture(r.photo).bigLargeIcon((Bitmap) null));
+                .setAutoCancel(true);
+        if (p.photo != null) {
+            b.setLargeIcon(p.photo);
+            b.setStyle(new Notification.BigPictureStyle().bigPicture(p.photo).bigLargeIcon((Bitmap) null));
         }
         nm.notify(ID_ALERT, b.build());
-    }
-
-    private PendingIntent answerIntent(String action) {
-        Intent i = new Intent(this, MqttService.class).setAction(action);
-        return PendingIntent.getService(this, 0, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
     private PendingIntent openApp() {
         Intent i = new Intent(this, MainActivity.class);
         return PendingIntent.getActivity(this, 0, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-    }
-
-    private void publishAnswer(String answer) {
-        try {
-            State.client.publish(T_APPROVE_CMD, answer.getBytes(StandardCharsets.UTF_8), 1, false);
-        } catch (MqttException e) {
-            State.status = "Answer not sent, check the connection";
-            State.changed();
-        }
     }
 }

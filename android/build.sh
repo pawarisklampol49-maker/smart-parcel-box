@@ -26,7 +26,7 @@ mkdir -p build/classes build/dex build/gen
 
 "$BT/aapt2" compile --dir res -o build/res.zip
 "$BT/aapt2" link -o build/res.apk --manifest AndroidManifest.xml -I "$AJ" \
-  --min-sdk-version 29 --target-sdk-version 34 --version-code 5 --version-name 1.4 \
+  --min-sdk-version 29 --target-sdk-version 34 --version-code 6 --version-name 1.5 \
   --java build/gen build/res.zip
 javac --release 17 -Xlint:-options -cp "$AJ:$PAHO" -d build/classes \
   src/com/parcelbox/owner/*.java build/gen/com/parcelbox/owner/R.java

@@ -14,21 +14,19 @@ import java.util.concurrent.CopyOnWriteArrayList;
 final class State {
     interface Listener { void changed(); }
 
-    static final class Request {
-        final long since;
+    static final class Parcel {
         final String ocr;
-        final String caption;
+        final boolean onAllowList;
         final Bitmap photo;
-        final long received;
-        final long deadline;
 
-        Request(long since, String ocr, String caption, Bitmap photo, long received, long deadline) {
-            this.since = since;
+        Parcel(String ocr, boolean onAllowList, Bitmap photo) {
             this.ocr = ocr;
-            this.caption = caption;
+            this.onAllowList = onAllowList;
             this.photo = photo;
-            this.received = received;
-            this.deadline = deadline;
+        }
+
+        String name() {
+            return ocr.isEmpty() ? "Name not readable" : ocr;
         }
     }
 
@@ -46,15 +44,15 @@ final class State {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     static volatile String status = "Stopped";
-    static volatile Request request;
+    static volatile Parcel parcel;
     static volatile int locked = -1;
     static volatile int lid = -1;
     static volatile int inside = -1;
+    static volatile int near = -1;
     static volatile double tempC = Double.NaN;
     static volatile int alarm = -1;
     static volatile List<Event> events = Collections.emptyList();
     static volatile String face = "";
-    static volatile String result = "";
     static volatile MqttAsyncClient client;
 
     static void addEvent(String name) {
