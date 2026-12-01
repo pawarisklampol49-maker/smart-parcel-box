@@ -45,7 +45,6 @@ public class MqttService extends Service implements MqttCallbackExtended {
     private static final String T_INSIDE = "parcelbox/node/inside";
     private static final String T_TRACKING = "parcelbox/node/tracking";
     private static final String T_ENV = "parcelbox/node/env";
-    private static final String T_FILL = "parcelbox/node/fill";
     private static final String T_MOTION = "parcelbox/gw/motion";
     private static final String T_EVENT = "parcelbox/gw/event";
     private static final String T_FACE_OUT = "parcelbox/vision/face";
@@ -173,8 +172,8 @@ public class MqttService extends Service implements MqttCallbackExtended {
         State.changed();
         try {
             State.client.subscribe(
-                    new String[] {T_APPROVAL, T_LOCK, T_FACE_OUT, T_LID, T_INSIDE, T_TRACKING, T_ENV, T_FILL, T_MOTION, T_EVENT},
-                    new int[] {1, 1, 1, 1, 1, 1, 1, 1, 1, 1});
+                    new String[] {T_APPROVAL, T_LOCK, T_FACE_OUT, T_LID, T_INSIDE, T_TRACKING, T_ENV, T_MOTION, T_EVENT},
+                    new int[] {1, 1, 1, 1, 1, 1, 1, 1, 1});
         } catch (MqttException e) {
             State.status = "Subscribe failed";
             State.changed();
@@ -214,9 +213,6 @@ public class MqttService extends Service implements MqttCallbackExtended {
                 break;
             case T_ENV:
                 State.tempC = o.optDouble("temp_c", Double.NaN);
-                break;
-            case T_FILL:
-                State.fillPct = o.optDouble("fill_pct", Double.NaN);
                 break;
             case T_MOTION:
                 State.alarm = o.optInt("alarm", -1);
