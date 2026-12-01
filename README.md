@@ -1,6 +1,6 @@
 # Smart Parcel Box
 
-A parcel box that reads the shipping label with a camera, opens only for parcels addressed to the owner, locks itself after the delivery, and warns the owner if someone tilts or lifts it.
+A parcel box that stays open while it is empty, locks itself once a parcel is inside and the lid is closed, and opens again only for the owner's face. A camera inside reads the name on the label and sends the owner a **Parcel arrived** alert. The box also warns the owner if someone tilts or lifts it.
 Term project for 2110575 IoT Systems and Digital Solutions (2026/1).
 
 ![System architecture](docs/architecture.png)
@@ -8,9 +8,9 @@ Term project for 2110575 IoT Systems and Digital Solutions (2026/1).
 | Part | Folder | Runs on |
 |---|---|---|
 | Sensor Node: temperature, lid light, parcel-inside sensor | `firmware/sensor_node` | ESP32-S3 |
-| Gateway: ultrasonic photo trigger, tilt (I2C), camera, servo lock, lock state machine | `gateway` | Raspberry Pi |
+| Gateway: ultrasonic (someone nearby), tilt (I2C), camera inside the box, servo lock, lock state machine | `gateway` | Raspberry Pi |
 | MQTT broker, Telegraf, InfluxDB, Grafana | `server` | Laptop (Docker) |
-| OCR owner match, Gemini caption, evaluation | `vision` | Laptop (Python 3.12) |
+| OCR name reading with the allow-list mark, Gemini caption, face unlock, evaluation | `vision` | Laptop (Python 3.12) |
 | Fake sensor data for the dashboard | `tools/simulate.py` | Laptop |
 
 The MQTT topic contract is in [issue #1](https://github.com/pawarisklampol49-maker/smart-parcel-box/issues/1).

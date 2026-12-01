@@ -81,7 +81,7 @@ On the box (the teammates who own the hardware):
 7. Optional: watch every message.
 
    ```sh
-   docker compose -f server/docker-compose.yml exec mosquitto mosquitto_sub -v -t 'parcelbox/#' -T parcelbox/gw/snapshot -T parcelbox/gw/approval -T parcelbox/owner/face
+   docker compose -f server/docker-compose.yml exec mosquitto mosquitto_sub -v -t 'parcelbox/#' -T parcelbox/gw/snapshot -T parcelbox/gw/parcel -T parcelbox/owner/face
    ```
 
 ## When you finish
