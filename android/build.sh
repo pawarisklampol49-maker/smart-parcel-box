@@ -22,11 +22,14 @@ if [ ! -f debug.keystore ]; then
 fi
 
 rm -rf build
-mkdir -p build/classes build/dex
+mkdir -p build/classes build/dex build/gen
 
+"$BT/aapt2" compile --dir res -o build/res.zip
 "$BT/aapt2" link -o build/res.apk --manifest AndroidManifest.xml -I "$AJ" \
-  --min-sdk-version 29 --target-sdk-version 34 --version-code 3 --version-name 1.2
-javac --release 17 -Xlint:-options -cp "$AJ:$PAHO" -d build/classes src/com/parcelbox/owner/*.java
+  --min-sdk-version 29 --target-sdk-version 34 --version-code 3 --version-name 1.2 \
+  --java build/gen build/res.zip
+javac --release 17 -Xlint:-options -cp "$AJ:$PAHO" -d build/classes \
+  src/com/parcelbox/owner/*.java build/gen/com/parcelbox/owner/R.java
 "$BT/d8" --min-api 29 --lib "$AJ" --output build/dex $(find build/classes -name '*.class') "$PAHO"
 
 cp build/res.apk build/unaligned.apk

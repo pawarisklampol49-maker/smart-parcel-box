@@ -90,7 +90,8 @@ public class MqttService extends Service implements MqttCallbackExtended {
         nm.createNotificationChannel(new NotificationChannel(CH_LISTEN, "Listening", NotificationManager.IMPORTANCE_LOW));
         nm.createNotificationChannel(new NotificationChannel(CH_ALERT, "Delivery alerts", NotificationManager.IMPORTANCE_HIGH));
         Notification n = new Notification.Builder(this, CH_LISTEN)
-                .setSmallIcon(android.R.drawable.stat_notify_sync)
+                .setSmallIcon(R.drawable.ic_stat_box)
+                .setColor(getColor(R.color.notification_accent))
                 .setContentTitle("Parcel Box")
                 .setContentText("Listening for deliveries")
                 .setContentIntent(openApp())
@@ -249,7 +250,8 @@ public class MqttService extends Service implements MqttCallbackExtended {
         if (text == null) return;
         State.result = text;
         nm.notify(ID_RESULT, new Notification.Builder(this, CH_LISTEN)
-                .setSmallIcon(android.R.drawable.stat_notify_sync)
+                .setSmallIcon(R.drawable.ic_stat_box)
+                .setColor(getColor(R.color.notification_accent))
                 .setContentTitle("Parcel Box")
                 .setContentText(text)
                 .setContentIntent(openApp())
@@ -271,7 +273,8 @@ public class MqttService extends Service implements MqttCallbackExtended {
     private void postAlert(State.Request r) {
         String text = !r.ocr.isEmpty() ? r.ocr : !r.caption.isEmpty() ? r.caption : "A name not on your list";
         Notification.Builder b = new Notification.Builder(this, CH_ALERT)
-                .setSmallIcon(android.R.drawable.stat_notify_error)
+                .setSmallIcon(R.drawable.ic_stat_box)
+                .setColor(getColor(R.color.notification_accent))
                 .setContentTitle("Delivery waiting")
                 .setContentText(text)
                 .setContentIntent(openApp())
