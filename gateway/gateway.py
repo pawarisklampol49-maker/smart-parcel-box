@@ -119,12 +119,11 @@ def open_slot_sensor():
 
 
 def read_slot_cm(sensor):
-    """Distance in cm; None when the echo failed, which gpiozero reports as max_distance."""
+    """Distance in cm, capped at the sensor's range when nothing is in front; None when the read failed."""
     try:
-        m = sensor.distance
+        return sensor.distance * 100.0
     except Exception:
         return None
-    return None if m >= sensor.max_distance else m * 100.0
 
 
 def open_servo():

@@ -191,7 +191,7 @@ def is_alarm(accel: Vec, baseline: Vec, cfg: Config) -> bool:
 
 
 def slot_present(cm: float | None, was_present: bool, cfg: Config) -> bool:
-    """cm is None when the echo failed."""
+    """cm is None when the read failed."""
     if cm is None or cfg.slot_near_cm < cm < cfg.slot_far_cm:
         return was_present
     return cm <= cfg.slot_near_cm
