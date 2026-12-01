@@ -1,4 +1,5 @@
 import argparse
+import base64
 import importlib
 import io
 import json
@@ -9,7 +10,7 @@ import sys
 import time
 
 from logic import (
-    Capture, Command, Config, Event, Fill, Lid, Machine, Motion, Slot, Tick, Vision,
+    Approval, Capture, Command, Config, Event, Fill, Lid, Machine, Motion, Owner, Slot, Tick, Vision,
     is_alarm, step, tilt_deg,
 )
 
@@ -120,8 +121,8 @@ def run_gateway(camera_spec, cfg):
     inbox = queue.Queue()
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
     client.on_connect = lambda c, u, f, rc, p: c.subscribe(
-        [("parcelbox/vision/result", 1), ("parcelbox/node/fill", 0), ("parcelbox/node/lid", 0),
-         ("parcelbox/node/slot", 0)]
+        [("parcelbox/vision/result", 1), ("parcelbox/cmd/approve", 1), ("parcelbox/node/fill", 0),
+         ("parcelbox/node/lid", 0), ("parcelbox/node/slot", 0)]
     )
     client.on_message = lambda c, u, msg: inbox.put((msg.topic, msg.payload))
     try:
@@ -132,12 +133,17 @@ def run_gateway(camera_spec, cfg):
             "Check MQTT_HOST, that both machines are on the same network, and the firewall."
         )
     client.loop_start()
+    client.publish(
+        "parcelbox/gw/approval", json.dumps({"pending": 0, "result": "restart"}), qos=1, retain=True
+    )
     print(f"Gateway running, broker {host}. Ctrl+C to stop.", flush=True)
 
     def publish_json(topic, payload):
         client.publish(topic, json.dumps(payload))
 
     last_sent = {}
+    last_jpeg = b""
+    last_label = {}
 
     def publish_state(topic, key, payload, now):
         prev = last_sent.get(topic)
@@ -146,6 +152,7 @@ def run_gateway(camera_spec, cfg):
             last_sent[topic] = (key, now)
 
     def execute(actions):
+        nonlocal last_jpeg
         for action in actions:
             if isinstance(action, Capture):
                 try:
@@ -153,21 +160,42 @@ def run_gateway(camera_spec, cfg):
                 except Exception as e:
                     print(f"capture failed: {e}", flush=True)
                     continue
+                last_jpeg = jpeg
                 client.publish("parcelbox/gw/snapshot", jpeg, qos=1)
                 print(f"snapshot sent ({len(jpeg) // 1024} KB), waiting for vision...", flush=True)
             elif isinstance(action, Command):
                 client.publish("parcelbox/cmd/lock", action.name, qos=1)
                 print(f"command: {action.name}", flush=True)
+            elif isinstance(action, Approval):
+                if action.pending:
+                    payload = {
+                        "pending": 1, "since": int(time.time()), "timeout_s": int(cfg.approval_timeout),
+                        "ocr_text": last_label.get("ocr_text", ""), "caption": last_label.get("caption", ""),
+                        "photo": base64.b64encode(last_jpeg).decode("ascii"),
+                    }
+                    print("approval requested", flush=True)
+                else:
+                    payload = {"pending": 0, "result": action.result}
+                    print(f"approval closed: {action.result}", flush=True)
+                client.publish("parcelbox/gw/approval", json.dumps(payload), qos=1, retain=True)
             elif isinstance(action, Event):
                 publish_json("parcelbox/gw/event", {"event": action.name})
                 print(f"EVENT {action.name}", flush=True)
 
     def parse(topic, payload):
+        if topic == "parcelbox/cmd/approve":
+            answer = payload.decode(errors="replace").strip()
+            if answer in ("approve", "deny"):
+                return Owner(answer == "approve")
+            print(f"ignored bad message on {topic}: {answer!r}", flush=True)
+            return None
         try:
             data = json.loads(payload)
             match topic:
                 case "parcelbox/vision/result":
-                    return Vision(bool(data["match"]))
+                    vision = Vision(bool(data["match"]), data.get("ocr_text", ""))
+                    last_label.update(ocr_text=vision.text, caption=data.get("caption", ""))
+                    return vision
                 case "parcelbox/node/fill":
                     return Fill(float(data["fill_pct"]))
                 case "parcelbox/node/lid":
@@ -237,6 +265,7 @@ def main():
         tilt_alarm_deg=float(env("TILT_ALARM_DEG", 15)),
         accel_alarm_g=float(env("ACCEL_ALARM_G", 0.35)),
         lid_closed_seconds=float(env("LID_CLOSED_SECONDS", 3)),
+        approval_timeout=float(env("APPROVAL_TIMEOUT", 60)),
     )
     camera = env("CAMERA", "picamera2")
     try:
