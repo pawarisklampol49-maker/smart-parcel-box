@@ -267,7 +267,7 @@ To test the HC-SR04 by itself, stop the gateway and run `python gateway/hcsr04_c
 
 To tune the photo trigger after the box build (section 7), run `python gateway/hcsr04_check.py` again. Read the distance with nothing on the drop zone, then with a parcel on it. Set `SLOT_NEAR_CM` and `SLOT_FAR_CM` between the two readings, with `SLOT_NEAR_CM` the smaller one. The defaults are 20 and 30.
 
-To test the servo, stop the gateway and run `python gateway/servo_check.py`. The arm swings between the lock angle (90°) and the unlock angle (0°) every 2 seconds, and the terminal prints `locked (90°)` and `unlocked (0°)`. Ctrl+C stops it. The optional arguments are the pin, the lock angle and the unlock angle. If locked and unlocked come out backwards for your latch, swap the angles, as in `python gateway/servo_check.py 18 0 90`.
+To test the servo, stop the gateway and run `python gateway/servo_check.py`. The arm swings between the lock angle (0°) and the unlock angle (90°) every 2 seconds, and the terminal prints `locked (0°)` and `unlocked (90°)`. Ctrl+C stops it. The optional arguments are the pin, the lock angle and the unlock angle. If locked and unlocked come out backwards for your latch, swap the angles, as in `python gateway/servo_check.py 18 90 0`.
 
 Then run it for real (Ctrl+C to stop):
 
@@ -276,8 +276,8 @@ export MQTT_HOST=LAPTOP_IP        # replace with C's laptop IP, for example 192.
 export SLOT_NEAR_CM=20            # a parcel closer than this to the HC-SR04 is present
 export SLOT_FAR_CM=30             # farther than this, the drop zone is empty again
 export SERVO_PIN=18               # the lock servo's signal pin
-export LOCK_ANGLE=90              # from your servo_check.py travel test; catches the tab
-export UNLOCK_ANGLE=0             # swings clear of the tab
+export LOCK_ANGLE=0               # from your servo_check.py travel test; catches the tab
+export UNLOCK_ANGLE=90            # swings clear of the tab
 python gateway/gateway.py
 ```
 
@@ -294,7 +294,7 @@ The parts that must be high or outside sit in a cardboard holder that you glue t
 Don't stick double-sided tape or Velcro on the boards or sensors.
 
 - **Electronics corner.** Glue a cardboard wall about 10 cm tall (half the box depth) across the box, about 8 cm behind the front wall. Both boards, the power banks and the MPU6050 sit on the floor of this front strip, so parcels never land on them. Parcels go in the bigger part behind it.
-- **Lock.** Glue the servo inside the front wall, in the middle, just under the lid edge. With the arm at 90° (lock) it should sit under a cardboard tab glued to the lid, so the lid can't lift. At 0° (unlock) it should swing clear. Its wires run to the Pi. Run `python gateway/servo_check.py` on the Pi while you place the tab.
+- **Lock.** Glue the servo inside the front wall, in the middle, just under the lid edge. With the arm at 0° (lock) it should sit under a cardboard tab glued to the lid, so the lid can't lift. At 90° (unlock) it should swing clear. Its wires run to the Pi. Run `python gateway/servo_check.py` on the Pi while you place the tab.
 - **Lid sensor.** Glue a small cardboard pocket to the top of the front wall near the lid seam, and tape the KY-018 into it, so opening the lid lets light in and closing leaves it dark. Its wires go to the ESP32. The 10 cm wall doesn't block the boards' own light, so cover the ESP32's red power LED and the Pi's LEDs with masking tape.
 - **Pi and camera.** The camera has to be outside to see the label, and its ribbon is only 20 cm. So the Pi can't lie on the floor itself. Set it on a small cardboard box (about 12 cm tall) at the right end of the electronics corner, with a strip of masking tape so it can't slide. Pass the ribbon through a thin slit near the top of the front wall. Glue a short post to the outside of the front wall so the camera sits about 8 cm above the top edge, looking down. Lay the camera face down on a cardboard tray glued to the post, with a hole for the lens, and hold it with a strip of masking tape. Keep tape off the lens. Don't fold the ribbon sharply.
 - **Drop zone.** Mark a square on the floor in front of the box with tape. The courier puts the parcel there with the label facing up, about 20 cm below the camera. Light the label well. OCR fails in the dark.
