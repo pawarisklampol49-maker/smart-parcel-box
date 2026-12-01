@@ -9,9 +9,10 @@
 
     <application
         android:label="Parcel Box"
-        android:icon="@android:drawable/ic_lock_idle_lock"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="true"
-        android:theme="@android:style/Theme.DeviceDefault.DayNight">
+        android:theme="@style/AppTheme">
 
         <activity
             android:name=".MainActivity"
