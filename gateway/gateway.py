@@ -103,7 +103,7 @@ def open_fill_sensor():
     depth = float(env("BOX_DEPTH_CM", 30))
     try:
         sensor = gpiozero.DistanceSensor(
-            echo=echo, trig=trig, max_distance=max(2.0, depth / 100.0 + 0.2)
+            echo=echo, trigger=trig, max_distance=max(2.0, depth / 100.0 + 0.2)
         )
     except Exception as e:
         sys.exit(

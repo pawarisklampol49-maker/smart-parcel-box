@@ -11,7 +11,7 @@ from gpiozero import DistanceSensor
 echo = int(sys.argv[1]) if len(sys.argv) > 1 else 4
 trig = int(sys.argv[2]) if len(sys.argv) > 2 else 17
 
-sensor = DistanceSensor(echo=echo, trig=trig, max_distance=2.0)
+sensor = DistanceSensor(echo=echo, trigger=trig, max_distance=2.0)
 print(f"HC-SR04 on trig GPIO{trig}, echo GPIO{echo}. Ctrl+C to stop.")
 while True:
     try:
