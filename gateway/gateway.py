@@ -11,7 +11,7 @@ import time
 
 from logic import (
     Approval, Capture, Command, Config, Event, Face, Lid, Machine, Motion, Owner, Slot, Tick, Vision,
-    is_alarm, step, tilt_deg,
+    is_alarm, slot_present, step, tilt_deg,
 )
 
 MPU_ADDR = 0x68
@@ -106,6 +106,27 @@ def open_imu():
         sys.exit(f"I2C bus 1 not available ({e}). Run: sudo raspi-config nonint do_i2c 0, then reboot.")
 
 
+def open_slot_sensor():
+    gpiozero = need("gpiozero")
+    trig, echo = int(env("SLOT_TRIG_PIN", 17)), int(env("SLOT_ECHO_PIN", 4))
+    try:
+        return gpiozero.DistanceSensor(echo=echo, trigger=trig, max_distance=2.0)
+    except Exception as e:
+        sys.exit(
+            f"HC-SR04 on trig GPIO{trig} / echo GPIO{echo} failed ({e}). "
+            "Check the wiring: VCC 5V, Echo needs the 1k/2k divider."
+        )
+
+
+def read_slot_cm(sensor):
+    """Distance in cm; None when the echo failed, which gpiozero reports as max_distance."""
+    try:
+        m = sensor.distance
+    except Exception:
+        return None
+    return None if m >= sensor.max_distance else m * 100.0
+
+
 def open_servo():
     gpiozero = need("gpiozero")
     pin = int(env("SERVO_PIN", 18))
@@ -127,10 +148,12 @@ def run_check(camera_spec):
     print("Saved check.jpg. Open it and check the label would be readable.", flush=True)
     bus = open_imu()
     baseline = calibrate(bus)
-    print("slot and lid live on the ESP32 now; they appear here over MQTT in a real run.", flush=True)
+    slot_sensor = open_slot_sensor()
+    print("lid lives on the ESP32; it appears here over MQTT in a real run.", flush=True)
     while True:
         tilt = tilt_deg(read_accel(bus), baseline)
-        print(f"tilt={tilt:.1f}", flush=True)
+        cm = read_slot_cm(slot_sensor)
+        print(f"tilt={tilt:.1f} slot={'no echo' if cm is None else f'{cm:.1f} cm'}", flush=True)
         time.sleep(0.5)
 
 
@@ -141,13 +164,14 @@ def run_gateway(camera_spec, cfg):
     capture = open_camera(camera_spec)
     bus = open_imu()
     baseline = calibrate(bus)
+    slot_sensor = open_slot_sensor()
     servo, lock_angle, unlock_angle = open_servo()
 
     inbox = queue.Queue()
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
     client.on_connect = lambda c, u, f, rc, p: c.subscribe(
         [("parcelbox/vision/result", 1), ("parcelbox/vision/face", 1), ("parcelbox/cmd/approve", 1),
-         ("parcelbox/node/lid", 0), ("parcelbox/node/slot", 0)]
+         ("parcelbox/node/lid", 0)]
     )
     client.on_message = lambda c, u, msg: inbox.put((msg.topic, msg.payload))
     try:
@@ -229,14 +253,11 @@ def run_gateway(camera_spec, cfg):
                     return Face(bool(data["match"]))
                 case "parcelbox/node/lid":
                     return Lid(bool(data["open"]))
-                case "parcelbox/node/slot":
-                    return Slot(bool(data["present"]))
         except (ValueError, KeyError, TypeError) as e:
             print(f"ignored bad message on {topic}: {e}", flush=True)
 
     machine = Machine()
     last_lid = None   # latest lid level from the ESP32, republished as gw/lid
-    last_slot = None  # latest slot level from the ESP32, republished as gw/slot
     try:
         while True:
             now = time.monotonic()
@@ -245,8 +266,6 @@ def run_gateway(camera_spec, cfg):
                 event = parse(*inbox.get())
                 if isinstance(event, Lid):
                     last_lid = event.open
-                elif isinstance(event, Slot):
-                    last_slot = event.present
                 if event:
                     events.append(event)
 
@@ -257,8 +276,14 @@ def run_gateway(camera_spec, cfg):
                 accel = None
             if last_lid is not None:
                 publish_state("parcelbox/gw/lid", last_lid, {"open": int(last_lid)}, now)
-            if last_slot is not None:
-                publish_state("parcelbox/gw/slot", last_slot, {"present": int(last_slot)}, now)
+            cm = read_slot_cm(slot_sensor)
+            present = slot_present(cm, machine.slot_present, cfg)
+            if present != machine.slot_present:
+                events.append(Slot(present))
+            if cm is not None:
+                publish_state(
+                    "parcelbox/gw/slot", present, {"present": int(present), "distance_cm": round(cm, 1)}, now
+                )
             if accel is not None:
                 alarm = is_alarm(accel, baseline, cfg)
                 publish_state(
@@ -288,6 +313,8 @@ def main():
     parser.add_argument("--check", action="store_true", help="test sensors and camera, no MQTT")
     args = parser.parse_args()
     cfg = Config(
+        slot_near_cm=float(env("SLOT_NEAR_CM", 20)),
+        slot_far_cm=float(env("SLOT_FAR_CM", 30)),
         relock_seconds=float(env("RELOCK_SECONDS", 30)),
         vision_timeout=float(env("VISION_TIMEOUT", 20)),
         tilt_alarm_deg=float(env("TILT_ALARM_DEG", 15)),
