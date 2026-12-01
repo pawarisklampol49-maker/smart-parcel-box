@@ -19,18 +19,18 @@
   <text x="45" y="97" class="g">In the box (Wi-Fi)</text>
 
   <rect x="45" y="110" width="320" height="200" rx="10" fill="#e8f1fb" stroke="#2b6cb0" stroke-width="2"/>
-  <text x="60" y="142" class="t">Sensor Node: ESP32-S3</text>
+  <text x="60" y="142" class="t">Sensor Node: ESP32</text>
   <text x="60" y="168" class="s">KY-013 temperature (analog)</text>
   <text x="60" y="190" class="s">KY-018 lid light (photoresistor)</text>
-  <text x="60" y="212" class="s">KY-033 IR parcel inside</text>
-  <text x="60" y="234" class="s">KY-032 IR slot sensor</text>
+  <text x="60" y="212" class="s">KY-032 IR slot sensor</text>
+  <text x="60" y="234" class="s">KY-033 IR parcel inside</text>
   <line x1="60" y1="258" x2="350" y2="258" stroke="#9bb8d8"/>
   <text x="60" y="278" class="m">pub  node/env, node/lid,</text>
   <text x="60" y="296" class="m">     node/slot, node/inside</text>
 
   <rect x="45" y="330" width="320" height="430" rx="10" fill="#eaf7ee" stroke="#2f855a" stroke-width="2"/>
   <text x="60" y="362" class="t">Gateway: Raspberry Pi</text>
-  <text x="60" y="394" class="s">HC-SR04 ultrasonic (drop zone, fill level)</text>
+  <text x="60" y="394" class="s">HC-SR04 ultrasonic (fill level)</text>
   <text x="60" y="422" class="s">MPU6050 tilt and lift (I2C)</text>
   <text x="60" y="450" class="s">Camera (photo of the label)</text>
   <text x="60" y="478" class="s">Servo motor lock (actuator)</text>
@@ -38,7 +38,7 @@
   <text x="60" y="534" class="s">Lock state machine (decides when</text>
   <text x="60" y="556" class="s">to lock and unlock)</text>
   <line x1="60" y1="580" x2="350" y2="580" stroke="#9fd3b0"/>
-  <text x="60" y="606" class="m">pub  node/lock, node/fill,</text>
+  <text x="60" y="606" class="m">pub  node/fill, node/lock,</text>
   <text x="60" y="625" class="m">     gw/lid, gw/slot, gw/motion,</text>
   <text x="60" y="644" class="m">     gw/event, gw/snapshot,</text>
   <text x="60" y="663" class="m">     gw/approval</text>
@@ -55,7 +55,7 @@
 
   <rect x="930" y="110" width="320" height="80" rx="10" fill="#f7fafc" stroke="#4a5568" stroke-width="2"/>
   <text x="945" y="142" class="t">Telegraf</text>
-  <text x="945" y="170" class="s">stores the 9 reading topics</text>
+  <text x="945" y="170" class="s">stores the 10 reading topics</text>
 
   <rect x="930" y="230" width="320" height="80" rx="10" fill="#f7fafc" stroke="#4a5568" stroke-width="2"/>
   <text x="945" y="262" class="t">InfluxDB 2</text>
