@@ -9,7 +9,6 @@ import org.eclipse.paho.client.mqttv3.MqttAsyncClient;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-/** Process-wide state shared by MqttService (writer) and MainActivity (reader). */
 final class State {
     interface Listener { void changed(); }
 

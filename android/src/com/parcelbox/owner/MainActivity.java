@@ -51,19 +51,6 @@ public class MainActivity extends Activity implements State.Listener {
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATIONS);
         }
-        applyLaunchExtras(getIntent());
-    }
-
-    @Override
-    protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
-        applyLaunchExtras(intent);
-    }
-
-    // Lets a script point the app at a broker and start it: am start --es broker HOST:PORT --ez listen true
-    private void applyLaunchExtras(Intent i) {
-        if (i.hasExtra("broker")) broker.setText(i.getStringExtra("broker"));
-        if (i.getBooleanExtra("listen", false)) startListening();
     }
 
     @Override
@@ -201,7 +188,7 @@ public class MainActivity extends Activity implements State.Listener {
             ByteArrayOutputStream raw = new ByteArrayOutputStream();
             byte[] buf = new byte[16384];
             for (int n; (n = in.read(buf)) > 0; ) raw.write(buf, 0, n);
-            Bitmap b = Img.scaled(raw.toByteArray(), 800);
+            Bitmap b = Img.decodeUpright(raw.toByteArray(), 800);
             if (b == null) {
                 error = "Could not read the photo";
             } else if (State.client == null) {

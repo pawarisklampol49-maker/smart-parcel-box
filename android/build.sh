@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Builds android/build/parcelbox.apk without Gradle.
 set -euo pipefail
 cd "$(dirname "$0")"
 

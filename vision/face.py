@@ -14,8 +14,7 @@ URLS = {
 THRESHOLD = float(os.environ.get("OWNER_FACE_THRESHOLD", 0.363))  # OpenCV's SFace cosine threshold
 
 
-def best_match(embedding, owners, threshold=THRESHOLD):
-    """Return (match, best cosine similarity) of one embedding against the owner's embeddings."""
+def best_match(embedding, owners, threshold=THRESHOLD) -> tuple[bool, float]:
     if not owners:
         return False, 0.0
     a = np.asarray(embedding, dtype=np.float32).ravel()
@@ -28,16 +27,23 @@ def best_match(embedding, owners, threshold=THRESHOLD):
     return best >= threshold, best
 
 
+def looks_like_onnx(data: bytes) -> bool:
+    return data[:1] == b"\x08"
+
+
+def face_area(face) -> float:
+    return face[2] * face[3]
+
+
 def _ensure(name):
     path = MODELS / name
     if path.exists():
         return path
     MODELS.mkdir(exist_ok=True)
     print(f"downloading {name} ...", flush=True)
-    with urllib.request.urlopen(URLS[name], timeout=60) as r:  # follows redirects
+    with urllib.request.urlopen(URLS[name], timeout=60) as r:
         data = r.read()
-    # an HTML error page or a git-LFS pointer would otherwise fail later with an opaque OpenCV error
-    if data[:1] != b"\x08" or data.startswith(b"version https://git-lfs"):
+    if not looks_like_onnx(data):
         raise RuntimeError(f"{URLS[name]} did not return an ONNX file")
     path.write_bytes(data)
     return path
@@ -48,8 +54,7 @@ class FaceModels:
         self.detector = cv2.FaceDetectorYN.create(str(_ensure(DETECTOR_FILE)), "", (320, 320))
         self.recognizer = cv2.FaceRecognizerSF.create(str(_ensure(RECOGNIZER_FILE)), "")
 
-    def embed(self, jpeg):
-        """Return (embedding of the largest face or None, number of faces found)."""
+    def embed(self, jpeg) -> tuple[np.ndarray | None, int]:
         img = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
         if img is None:
             return None, 0
@@ -58,7 +63,7 @@ class FaceModels:
         _, faces = self.detector.detect(img)
         if faces is None:
             return None, 0
-        face = max(faces, key=lambda f: f[2] * f[3])
+        face = max(faces, key=face_area)
         return self.recognizer.feature(self.recognizer.alignCrop(img, face)), len(faces)
 
     def load_owner(self):

@@ -1,7 +1,3 @@
-"""
-    MQTT_HOST=localhost python vision/face_service.py
-    python vision/face_service.py --enroll 5   # saves the next 5 one-face photos as the owner's
-"""
 import argparse, json, os, sys, time
 import paho.mqtt.client as mqtt
 import face
@@ -21,25 +17,25 @@ if not owners and not enroll_left:
 print(f"{len(owners)} owner photos loaded, threshold {face.THRESHOLD}", flush=True)
 
 
-def enroll(jpeg, faces):
+def on_enroll(client, userdata, msg):
     global enroll_left, owners
+    _, faces = models.embed(msg.payload)
     if faces != 1:
         print(f"not enrolled: {faces} faces in the photo, need exactly 1", flush=True)
         return
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    (face.OWNER_FACES / f"{stamp}-{enroll_left}.jpg").write_bytes(jpeg)
+    (face.OWNER_FACES / f"{stamp}-{enroll_left}.jpg").write_bytes(msg.payload)
     enroll_left -= 1
     owners = models.load_owner()
     print(f"enrolled, {enroll_left} left, {len(owners)} owner photos", flush=True)
+    if not enroll_left:
+        client.on_message = on_check
+        print("enrollment done, checking faces now", flush=True)
 
 
-def on_message(client, userdata, msg):
+def on_check(client, userdata, msg):
     start = time.monotonic()
     embedding, faces = models.embed(msg.payload)
-    # Enrolling must not answer: the gateway would unlock for whoever is being enrolled.
-    if enroll_left:
-        enroll(msg.payload, faces)
-        return
     matched, score = face.best_match(embedding, owners) if embedding is not None else (False, 0.0)
     ms = int((time.monotonic() - start) * 1000)
     client.publish(
@@ -56,6 +52,7 @@ def on_connect(client, userdata, flags, reason, props):
 
 
 c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
-c.on_connect, c.on_message = on_connect, on_message
+c.on_connect = on_connect
+c.on_message = on_enroll if enroll_left else on_check
 c.connect(os.environ.get("MQTT_HOST", "localhost"), 1883)
 c.loop_forever()
