@@ -18,7 +18,7 @@ pin = int(sys.argv[1]) if len(sys.argv) > 1 else 18
 lock_angle = int(sys.argv[2]) if len(sys.argv) > 2 else 90
 unlock_angle = int(sys.argv[3]) if len(sys.argv) > 3 else 0
 
-servo = AngularServo(pin)
+servo = AngularServo(pin, min_angle=0, max_angle=180)
 print(f"Servo on GPIO{pin}. Sweeping lock ({lock_angle}°) <-> unlock ({unlock_angle}°). Ctrl+C to stop.")
 try:
     while True:
