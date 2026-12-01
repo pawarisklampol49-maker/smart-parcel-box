@@ -10,8 +10,6 @@ static const int PIN_KY013 = 34;
 static const int PIN_LDR = 32;
 // KY-032 IR slot sensor (digital OUT). Digital reads work on any GPIO.
 static const int PIN_SLOT = 26;
-static const int PIN_TRIG = 5;
-static const int PIN_ECHO = 18;  // behind a 1k/2k divider, the HC-SR04 echo is 5 V
 static const int PIN_SERVO = 13;
 
 static const uint32_t PERIOD_MS = 2000;
@@ -25,7 +23,6 @@ static const float NTC_OHM_25C = 10000.0f;
 static const float NTC_BETA = 3950.0f;
 
 static const char *TOPIC_ENV = "parcelbox/node/env";
-static const char *TOPIC_FILL = "parcelbox/node/fill";
 static const char *TOPIC_LOCK = "parcelbox/node/lock";
 static const char *TOPIC_LID = "parcelbox/node/lid";
 static const char *TOPIC_SLOT = "parcelbox/node/slot";
@@ -34,9 +31,6 @@ static const char *TOPIC_CMD = "parcelbox/cmd/lock";
 struct Reading {
   bool tempOk;
   float tempC;
-  bool echoOk;
-  float distanceCm;
-  float fillPct;
   int lidAdc;    // raw KY-018 light level, 0..4095
   bool lidOpen;  // light differs enough from the closed-box baseline
   bool slotPresent;  // KY-032 OUT: a parcel is held at the slot
@@ -98,25 +92,10 @@ static float ntcTempC(float mv) {
   return 1.0f / invK - 273.15f;
 }
 
-static float fillPct(float distanceCm) {
-  float pct = (BOX_DEPTH_CM - distanceCm) / BOX_DEPTH_CM * 100.0f;
-  return constrain(pct, 0.0f, 100.0f);
-}
-
 static Reading readSensors() {
   Reading r;
   r.tempC = ntcTempC(analogReadMilliVolts(PIN_KY013));
   r.tempOk = !isnan(r.tempC);
-
-  digitalWrite(PIN_TRIG, LOW);
-  delayMicroseconds(2);
-  digitalWrite(PIN_TRIG, HIGH);
-  delayMicroseconds(10);
-  digitalWrite(PIN_TRIG, LOW);
-  unsigned long us = pulseIn(PIN_ECHO, HIGH, 30000);
-  r.echoOk = us > 0;
-  r.distanceCm = us * 0.0343f / 2.0f;
-  r.fillPct = r.echoOk ? fillPct(r.distanceCm) : 0.0f;
   r.lidAdc = analogRead(PIN_LDR);
   r.lidOpen = updateLid(r.lidAdc);
   r.slotPresent = readSlot();
@@ -153,20 +132,14 @@ static void publishReading(const Reading &r) {
     snprintf(msg, sizeof msg, "{\"temp_c\": %.1f}", r.tempC);
     mqtt.publish(TOPIC_ENV, msg);
   }
-  if (r.echoOk) {
-    snprintf(msg, sizeof msg, "{\"distance_cm\": %.1f, \"fill_pct\": %.0f}", r.distanceCm, r.fillPct);
-    mqtt.publish(TOPIC_FILL, msg);
-  }
   publishLid(r);
   publishSlot(r);
   publishLock();
 }
 
 static void printReading(const Reading &r) {
-  if (r.tempOk) Serial.printf("temp %.1f C  lid %s  slot %d  ", r.tempC, r.lidOpen ? "open" : "closed", r.slotPresent);
-  else Serial.printf("temp -- C  lid %s  slot %d  ", r.lidOpen ? "open" : "closed", r.slotPresent);
-  if (r.echoOk) Serial.printf("dist %.1f cm  fill %.0f %%\n", r.distanceCm, r.fillPct);
-  else Serial.println("dist -- cm  fill -- %");
+  if (r.tempOk) Serial.printf("temp %.1f C  lid %s  slot %d\n", r.tempC, r.lidOpen ? "open" : "closed", r.slotPresent);
+  else Serial.printf("temp -- C  lid %s  slot %d\n", r.lidOpen ? "open" : "closed", r.slotPresent);
 }
 
 static void onMessage(char *topic, byte *payload, unsigned int len) {
@@ -214,8 +187,6 @@ static void keepConnected() {
 
 void setup() {
   Serial.begin(115200);
-  pinMode(PIN_TRIG, OUTPUT);
-  pinMode(PIN_ECHO, INPUT);
   pinMode(PIN_SLOT, INPUT);
 
   ESP32PWM::allocateTimer(0);

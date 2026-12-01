@@ -6,8 +6,6 @@
 #define WIFI_PASS "your-password"
 // IP address of the laptop that runs Mosquitto, as a string.
 #define LAPTOP_IP "192.168.1.50"
-// Distance in cm from the ultrasonic sensor to the empty box floor.
-#define BOX_DEPTH_CM 30.0f
 // Servo angle that locks the lid. Swap with UNLOCK_ANGLE if your latch works backwards.
 #define LOCK_ANGLE 90
 #define UNLOCK_ANGLE 0

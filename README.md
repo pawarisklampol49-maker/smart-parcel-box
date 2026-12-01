@@ -7,8 +7,8 @@ Term project for 2110575 IoT Systems and Digital Solutions (2026/1).
 
 | Part | Folder | Runs on |
 |---|---|---|
-| Sensor Node: temperature, fill level, lid light, slot sensor, servo lock | `firmware/sensor_node` | ESP32 |
-| Gateway: tilt (I2C), camera, lock state machine | `gateway` | Raspberry Pi |
+| Sensor Node: temperature, lid light, slot sensor, servo lock | `firmware/sensor_node` | ESP32 |
+| Gateway: fill level, tilt (I2C), camera, lock state machine | `gateway` | Raspberry Pi |
 | MQTT broker, Telegraf, InfluxDB, Grafana | `server` | Laptop (Docker) |
 | OCR owner match, Gemini caption, evaluation | `vision` | Laptop (Python 3.12) |
 | Fake sensor data for the dashboard | `tools/simulate.py` | Laptop |

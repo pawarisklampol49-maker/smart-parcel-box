@@ -5,6 +5,7 @@ import io
 import json
 import os
 import queue
+import statistics
 import struct
 import sys
 import time
@@ -96,6 +97,32 @@ def open_imu():
         sys.exit(f"I2C bus 1 not available ({e}). Run: sudo raspi-config nonint do_i2c 0, then reboot.")
 
 
+def open_fill_sensor():
+    gpiozero = need("gpiozero")
+    trig, echo = int(env("FILL_TRIG_PIN", 17)), int(env("FILL_ECHO_PIN", 4))
+    depth = float(env("BOX_DEPTH_CM", 30))
+    try:
+        sensor = gpiozero.DistanceSensor(
+            echo=echo, trig=trig, max_distance=max(2.0, depth / 100.0 + 0.2)
+        )
+    except Exception as e:
+        sys.exit(
+            f"HC-SR04 on trig GPIO{trig} / echo GPIO{echo} failed ({e}). "
+            "Check the wiring: VCC 5V, Echo needs the 1k/2k divider."
+        )
+    return sensor, depth
+
+
+def read_fill(sensor, depth_cm):
+    """Median of 3 echo reads in cm; (None, None) when the echo failed."""
+    try:
+        cm = statistics.median([sensor.distance * 100.0 for _ in range(3)])
+    except Exception:
+        return None, None
+    pct = max(0.0, min(100.0, (depth_cm - cm) / depth_cm * 100.0))
+    return cm, pct
+
+
 def run_check(camera_spec):
     capture = open_camera(camera_spec)
     with open("check.jpg", "wb") as f:
@@ -117,11 +144,12 @@ def run_gateway(camera_spec, cfg):
     capture = open_camera(camera_spec)
     bus = open_imu()
     baseline = calibrate(bus)
+    fill_sensor, depth_cm = open_fill_sensor()
 
     inbox = queue.Queue()
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
     client.on_connect = lambda c, u, f, rc, p: c.subscribe(
-        [("parcelbox/vision/result", 1), ("parcelbox/vision/face", 1), ("parcelbox/cmd/approve", 1), ("parcelbox/node/fill", 0),
+        [("parcelbox/vision/result", 1), ("parcelbox/vision/face", 1), ("parcelbox/cmd/approve", 1),
          ("parcelbox/node/lid", 0), ("parcelbox/node/slot", 0)]
     )
     client.on_message = lambda c, u, msg: inbox.put((msg.topic, msg.payload))
@@ -198,8 +226,6 @@ def run_gateway(camera_spec, cfg):
                     return vision
                 case "parcelbox/vision/face":
                     return Face(bool(data["match"]))
-                case "parcelbox/node/fill":
-                    return Fill(float(data["fill_pct"]))
                 case "parcelbox/node/lid":
                     return Lid(bool(data["open"]))
                 case "parcelbox/node/slot":
@@ -210,6 +236,7 @@ def run_gateway(camera_spec, cfg):
     machine = Machine()
     last_lid = None   # latest lid level from the ESP32, republished as gw/lid
     last_slot = None  # latest slot level from the ESP32, republished as gw/slot
+    last_fill_read = -PUBLISH_EVERY  # the HC-SR04 is read on this cadence, like the node did
     try:
         while True:
             now = time.monotonic()
@@ -244,6 +271,15 @@ def run_gateway(camera_spec, cfg):
                     now,
                 )
                 events.append(Motion(alarm))
+            if now - last_fill_read >= PUBLISH_EVERY:
+                last_fill_read = now
+                cm, pct = read_fill(fill_sensor, depth_cm)
+                if pct is not None:
+                    publish_json(
+                        "parcelbox/node/fill",
+                        {"distance_cm": round(cm, 1), "fill_pct": round(pct)},
+                    )
+                    events.append(Fill(pct))
             events.append(Tick())
             for event in events:
                 machine, actions = step(machine, event, now, cfg)

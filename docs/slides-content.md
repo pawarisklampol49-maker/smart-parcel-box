@@ -30,8 +30,8 @@ Use the diagram [`architecture.png`](architecture.png).
 
 Explanation:
 
-- The **Sensor Node** (ESP32) is inside the box. It reads the temperature (KY-013), the fill level (ultrasonic), the lid light (KY-018) and the slot sensor (KY-032), and it drives the servo lock.
-- The **Gateway** (Raspberry Pi) reads the tilt sensor (MPU6050 over I2C) and the camera. It receives the lid and slot states from the Sensor Node and runs the lock state machine.
+- The **Sensor Node** (ESP32) is inside the box. It reads the temperature (KY-013), the lid light (KY-018) and the slot sensor (KY-032), and it drives the servo lock.
+- The **Gateway** (Raspberry Pi) reads the fill level (HC-SR04 ultrasonic), the tilt sensor (MPU6050 over I2C) and the camera. It receives the lid and slot states from the Sensor Node and runs the lock state machine.
 - Both boards talk only through the **MQTT broker** (Mosquitto) on the server laptop.
 - On the server, **Telegraf** copies the readings into **InfluxDB**, and **Grafana** shows them.
 - The **vision service** reads each photo with EasyOCR and asks Gemini for a caption.
@@ -103,7 +103,7 @@ The product columns come from general product descriptions. Check each product's
 
 | Sensor | What it measures | Board |
 |---|---|---|
-| HC-SR04 ultrasonic | Distance to the parcels, which gives the fill level | Sensor Node |
+| HC-SR04 ultrasonic | Distance to the parcels, which gives the fill level | Gateway |
 | KY-013 | Temperature inside the box (analog NTC) | Sensor Node |
 | MPU6050 | Acceleration. Gives tilt and lift (I2C) | Gateway |
 | KY-018 | Light level. Lid open lets light in, closed leaves it dark | Sensor Node |
@@ -118,13 +118,13 @@ Code snapshot: the `read_accel` function in `gateway/gateway.py`.
 
 ## 3. Sensor Node platform
 
-The ESP32 reads four sensors (KY-013, the ultrasonic, the KY-018 lid light and the KY-032 slot sensor) every 2 s and publishes them to `parcelbox/node/env`, `parcelbox/node/fill`, `parcelbox/node/lid` and `parcelbox/node/slot`.
+The ESP32 reads three sensors (KY-013, the KY-018 lid light and the KY-032 slot sensor) every 2 s and publishes them to `parcelbox/node/env`, `parcelbox/node/lid` and `parcelbox/node/slot`.
 It also owns the servo and reports the lock state on `parcelbox/node/lock`.
 
 ## 4. Gateway platform
 
-The Raspberry Pi reads the MPU6050 and the camera, and receives the lid and slot states from the ESP32.
-It publishes `parcelbox/gw/motion`, `parcelbox/gw/lid`, `parcelbox/gw/slot` and `parcelbox/gw/snapshot`. It decides when the box unlocks and locks.
+The Raspberry Pi reads the MPU6050, the HC-SR04 and the camera, and receives the lid and slot states from the ESP32.
+It publishes `parcelbox/node/fill`, `parcelbox/gw/motion`, `parcelbox/gw/lid`, `parcelbox/gw/slot` and `parcelbox/gw/snapshot`. It decides when the box unlocks and locks.
 
 ## 5. Actuator
 
@@ -183,7 +183,7 @@ For each failure, say why it failed, for example blur, glare, a small font, or a
 | Topic | Source | Purpose |
 |---|---|---|
 | `parcelbox/node/env` | ESP32, KY-013 | Temperature inside the box |
-| `parcelbox/node/fill` | ESP32, ultrasonic | Distance and fill level |
+| `parcelbox/node/fill` | Pi, HC-SR04 | Distance and fill level |
 | `parcelbox/node/lock` | ESP32, servo | Actual lock state |
 | `parcelbox/cmd/lock` | Gateway | Command to the servo: `lock` or `unlock` |
 | `parcelbox/node/lid` | ESP32, KY-018 | Lid light level, open or closed |
