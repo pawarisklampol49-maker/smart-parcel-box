@@ -390,7 +390,7 @@ Copy the text from [`slides-content.md`](slides-content.md) into the course temp
 | ESP32 stuck at `wifi...` | Hotspot must be 2.4 GHz. Check the SSID and password in `config.h` |
 | ESP32 or gateway: `mqtt failed` | Wrong `LAPTOP_IP` (it can change, so check it again on C's laptop), C's laptop is on a different network, or a firewall blocks port 1883 |
 | Dashboard is empty | Is anything publishing? Run the `mosquitto_sub` command (section 3). Check `docker compose -f server/docker-compose.yml logs telegraf` |
-| Fill gauge stuck at 0 | HC-SR04 divider missing or swapped, or `BOX_DEPTH_CM` not set on the Pi |
+| Fill gauge stuck at 0 | HC-SR04 divider missing or swapped, or `BOX_DEPTH_CM` not set on the Pi. Stop the gateway and run `python gateway/hcsr04_check.py`. `no echo` means the Echo divider or a wire is wrong |
 | No photo when a parcel is put on the drop zone | Watch `slot` in the ESP32 Serial Monitor. The parcel must sit 5–10 cm in front of the KY-032, so turn its potentiometer. Lift the parcel off and put it back, because the photo fires only when something newly appears. If `slot` is backwards, set `SLOT_ACTIVE_LOW 0` in `config.h` and upload again |
 | **Parcel inside** never says Yes | The parcel must lie right on the KY-033, which sees about 1 cm, and must not be black. Check OUT is on GPIO7 and + is on 3V3, then turn the KY-033 potentiometer |
 | Serial Monitor is blank on an S3 board | Use the USB port labelled **COM** or **UART**, or set **Tools → USB CDC On Boot → Enabled** and upload again |
