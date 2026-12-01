@@ -3,7 +3,7 @@ from logic import (
     Slot, Tick, Unlocked, Vision, is_alarm, step, tilt_deg,
 )
 
-CFG = Config(full_pct=85, relock_seconds=30, vision_timeout=20)
+CFG = Config(full_pct=85, relock_seconds=30, vision_timeout=20, lid_closed_seconds=3)
 
 
 def feed(m, *timed_events):
@@ -69,10 +69,25 @@ def test_fill_update_while_waiting_applies_to_the_decision():
     assert actions == [Event("denied_full")]
 
 
-def test_lid_open_then_close_after_unlock_locks():
-    m, actions = feed(unlocked(), (3, Lid(True)), (4, Lid(False)))
+def test_lid_open_then_closed_for_the_hold_locks_on_next_tick():
+    m, actions = feed(unlocked(), (3, Lid(True)), (4, Lid(False)), (6.9, Tick()))
+    assert actions == []
+    m, actions = feed(m, (7, Tick()))
     assert actions == [Command("lock"), Event("locked")]
     assert isinstance(m.state, Idle)
+
+
+def test_lid_closed_briefly_then_reopened_does_not_lock():
+    m, actions = feed(unlocked(), (3, Lid(True)), (4, Lid(False)), (5, Lid(True)), (8, Tick()))
+    assert actions == []
+    assert not isinstance(m.state, Idle)
+
+
+def test_repeated_closed_readings_do_not_push_the_lock_later():
+    _, actions = feed(
+        unlocked(), (3, Lid(True)), (4, Lid(False)), (5, Lid(False)), (6, Lid(False)), (7, Tick())
+    )
+    assert actions == [Command("lock"), Event("locked")]
 
 
 def test_unlocked_box_stays_unlocked_while_lid_is_open_past_relock_time():
