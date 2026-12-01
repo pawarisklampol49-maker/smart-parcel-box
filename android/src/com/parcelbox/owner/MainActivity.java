@@ -62,6 +62,7 @@ public class MainActivity extends Activity implements State.Listener {
     private HeroView hero;
     private DeliveryCard delivery;
     private Tile lid, inside, temp, alarm;
+    private FillTile fill;
     private EditText broker;
     private List<View> runningOrder, stoppedOrder;
 
@@ -153,7 +154,9 @@ public class MainActivity extends Activity implements State.Listener {
         inside = new Tile(ui, "Parcel inside");
         temp = new Tile(ui, "Temperature");
         alarm = new Tile(ui, "Theft alarm");
+        fill = new FillTile(ui);
         grid.addView(tileRow(lid, inside, 0));
+        grid.addView(fill, ui.lp(Ui.MATCH, Ui.WRAP, 12));
         grid.addView(tileRow(temp, alarm, 12));
         grid.setLayoutParams(ui.lp(Ui.MATCH, Ui.WRAP));
 
@@ -291,6 +294,7 @@ public class MainActivity extends Activity implements State.Listener {
                 State.lid == 1 ? R.drawable.ic_lidopen : R.drawable.ic_lid);
         inside.bind(State.inside < 0 ? "-" : State.inside == 1 ? "Yes" : "No",
                 State.inside == 1 ? Tone.INFO : Tone.NONE, R.drawable.ic_parcel);
+        fill.bind(State.fillPct);
         temp.bind(Double.isNaN(State.tempC) ? "-" : String.format(Locale.ROOT, "%.1f °C", State.tempC),
                 Tone.NONE, R.drawable.ic_temp);
         alarm.bind(State.alarm < 0 ? "-" : State.alarm == 1 ? "ALARM" : "Quiet",
