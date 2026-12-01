@@ -22,7 +22,7 @@ To see the dashboard without hardware:
 
 ```sh
 cd server && cp .env.example .env && docker compose up -d && cd ..
-pip install paho-mqtt && python tools/simulate.py
+uv run --with paho-mqtt python tools/simulate.py
 ```
 
 Then open http://localhost:3000 and log in as `admin` / `admin`.

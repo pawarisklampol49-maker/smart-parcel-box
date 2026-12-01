@@ -62,3 +62,8 @@ def analyse(jpeg: bytes, use_ai: bool = True) -> dict:
         "ocr_ms": round((t1 - t0) * 1000),
         "ai_ms": round((t2 - t1) * 1000),
     }
+
+
+# InfluxDB returned shifted values for empty string fields, so leave them out.
+def mqtt_message(result: dict) -> str:
+    return json.dumps({k: v for k, v in result.items() if v != ""}, ensure_ascii=False)

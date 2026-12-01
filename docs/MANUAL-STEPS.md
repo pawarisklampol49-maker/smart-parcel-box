@@ -15,6 +15,10 @@ Slide text is drafted in [`slides-content.md`](slides-content.md).
 | C | Server laptop, Gemini key, evaluation photos | 1, 2, 3, 4, 9 |
 | D | Box build, screenshots, video, slides | 7, 10, 11, 12 |
 
+Sections 2, 3, 4 and 9 run on C's laptop, which is the server.
+A can flash the ESP32 from any computer with Arduino IDE, and B works on the Pi itself.
+Both boards connect to C's laptop over the hotspot, so `LAPTOP_IP` is always the IP address of **C's laptop**.
+
 | When | Goal |
 |---|---|
 | Nov 30 evening | Server running (sections 2–4). ESP32 wired and publishing (section 5) |
@@ -43,17 +47,18 @@ Also get:
 Campus Wi-Fi usually blocks devices from talking to each other, and **the ESP32 only works on 2.4 GHz**.
 
 1. Turn on a **phone hotspot**. On an iPhone, enable **Maximize Compatibility** (forces 2.4 GHz).
-2. Connect the **laptop**, the **Raspberry Pi** and the **ESP32** to that hotspot.
-3. On the laptop, find its IP address and write it down. All the steps below call it `LAPTOP_IP`.
-   - Linux: `hostname -I`
-   - Windows: `ipconfig` (the IPv4 address)
+   Use the same phone every time. Flashing builds the hotspot name and password into the ESP32.
+2. Connect **C's laptop**, the **Raspberry Pi** and the **ESP32** to that hotspot.
+3. On C's laptop, find its IP address and send it to A and B. All the steps below call it `LAPTOP_IP`.
+   - Linux: `ip route get 1.1.1.1` (the address after `src`)
+   - Windows: `ipconfig` (the IPv4 address under **Wireless LAN adapter Wi-Fi**)
    - Mac: `ipconfig getifaddr en0`
 4. If the laptop runs a firewall, allow ports 1883 (MQTT) and 3000 (Grafana).
    For example, on Linux: `sudo ufw allow 1883/tcp && sudo ufw allow 3000/tcp`. On Windows, click **Allow** when Docker asks.
 
 ## 3. Server laptop: MQTT + InfluxDB + Grafana
 
-You need Docker (Docker Desktop on Windows/Mac) and git.
+You need Docker (Docker Desktop on Windows/Mac), git and [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
 ```sh
 git clone https://github.com/pawarisklampol49-maker/smart-parcel-box.git
@@ -66,8 +71,7 @@ Check it works with fake data:
 
 ```sh
 cd ..
-pip install paho-mqtt
-python tools/simulate.py      # leave it running, Ctrl+C to stop
+uv run --with paho-mqtt python tools/simulate.py      # leave it running, Ctrl+C to stop
 ```
 
 - Open **http://localhost:3000**, log in as `admin` / `admin`, and skip the password change. The **Smart Parcel Box** dashboard should fill with data within about 10 seconds.
@@ -77,9 +81,14 @@ python tools/simulate.py      # leave it running, Ctrl+C to stop
 
 **Stop the simulator before the real demo.** Otherwise fake and real data mix.
 
-To wipe all stored data and start clean: `docker compose down -v`, then `docker compose up -d`.
+To wipe all stored data and start clean, stop the simulator first. Then run:
 
-## 4. Gemini key + vision service (on the laptop)
+```sh
+docker compose -f server/docker-compose.yml down -v
+docker compose -f server/docker-compose.yml up -d
+```
+
+## 4. Gemini key + vision service (on C's laptop)
 
 1. Go to **https://aistudio.google.com/apikey** and create an API key. Never put the key in git.
 2. Install the vision service. It needs **Python 3.12** (PyTorch has no wheels for the newest Python yet). With `uv`:
@@ -87,10 +96,11 @@ To wipe all stored data and start clean: `docker compose down -v`, then `docker 
    ```sh
    cd smart-parcel-box/vision
    uv venv -p 3.12 .venv
-   source .venv/bin/activate          # Windows: .venv\Scripts\activate
+   source .venv/bin/activate          # fish shell: source .venv/bin/activate.fish
+                                      # Windows: .venv\Scripts\activate
    uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
    uv pip install -r requirements.txt
-   pytest -q                          # 4 passed
+   pytest -q                          # 6 passed
    ```
 
 3. Run it. `OWNER_KEYWORDS` = the names on the labels that should open the box (the owner). Use English and Thai spellings, separated by commas:
@@ -138,7 +148,7 @@ If the ESP32 resets every time the servo moves, power the servo from a separate 
 2. Add the ESP32 boards. Under **File → Preferences → Additional boards manager URLs**, add
    `https://espressif.github.io/arduino-esp32/package_esp32_index.json`, then in **Boards Manager** install **esp32 by Espressif**.
 3. In **Library Manager**, install **PubSubClient** (by Nick O'Leary) and **ESP32Servo** (by Kevin Harrington).
-4. In `firmware/sensor_node/`, copy `config.example.h` to **`config.h`**. Fill in your hotspot name, password and `LAPTOP_IP`.
+4. In `firmware/sensor_node/`, copy `config.example.h` to **`config.h`**. Fill in your hotspot name, password and `LAPTOP_IP` (C's laptop, not the computer you flash from).
    For `BOX_DEPTH_CM`, put in the distance from the ultrasonic sensor to the empty box floor (measure it after section 7).
    For the KY-018, `LID_ADC_BASELINE 0` measures the closed-box light level at boot (keep the box closed then, like the MPU6050 keep-still step), and `LID_ADC_DELTA` (600 by default) is how much the light must change before the lid counts as open. Raise it if a bright room causes false `lid: open`.
    For the KY-032, `SLOT_ACTIVE_LOW 1` matches the usual module (OUT is LOW with a parcel in front); set 0 if the Serial Monitor shows the slot flip backwards.
@@ -153,7 +163,7 @@ If the ESP32 resets every time the servo moves, power the servo from a separate 
 - **Fill level.** Move your hand over the ultrasonic sensor. The distance changes.
 - **Lid light.** Open the lid or cover the KY-018 with your hand. Serial Monitor prints `lid: open`, and `lid: closed` a moment after closing. If a bright lamp keeps it `lid: open`, raise `LID_ADC_DELTA` in `config.h`.
 - **Slot sensor.** Hold your hand 5–10 cm in front of the KY-032. Serial Monitor prints `slot: parcel at slot`, and `slot: empty` when you move away. Flipped? Set `SLOT_ACTIVE_LOW 0` in `config.h`. Wrong range? Turn the KY-032 potentiometer.
-- **Servo.** Run these on the laptop. The servo should move, and Serial Monitor prints `lock: unlock` or `lock: lock`:
+- **Servo.** Run these on C's laptop. The servo should move, and Serial Monitor prints `lock: unlock` or `lock: lock`:
 
   ```sh
   docker compose -f server/docker-compose.yml exec mosquitto mosquitto_pub -t parcelbox/cmd/lock -m unlock
@@ -220,7 +230,7 @@ python gateway/gateway.py --check
 Then run it for real (Ctrl+C to stop):
 
 ```sh
-export MQTT_HOST=LAPTOP_IP
+export MQTT_HOST=LAPTOP_IP        # replace with C's laptop IP, for example 192.168.1.50
 python gateway/gateway.py
 ```
 
@@ -256,7 +266,7 @@ If a step fails, see **Troubleshooting** at the bottom.
 1. Make **at least 40 labels**: 20 with the owner name (some English, some Thai, some printed, some hand-written) and 20 with other names.
    Include hard cases on purpose, such as a blurry label, one far away, one in dim light, one tilted, one crumpled or one half covered. Those become your "unsuccessful cases".
 2. Take the photos with the **real box camera**. Run the full system and hold each label at the slot.
-   Every photo is saved on the laptop in `vision/captures/`.
+   Every photo is saved on C's laptop in `vision/captures/`.
 3. Copy the photos into `eval/images/` and create `eval/images/labels.csv`:
 
    ```csv
@@ -289,7 +299,7 @@ If a step fails, see **Troubleshooting** at the bottom.
 | 8 | Dashboard Events: `unlocked` / `denied_no_match` after a label |
 | 9.1 / 9.2 | The metric table + a few success/failure photos from `eval/out/` |
 | 10 (MQTT) | **MQTT Explorer** app (mqtt-explorer.com) connected to `LAPTOP_IP:1883`, showing the `parcelbox/...` topics |
-| 11 (server) | `docker compose ps` output |
+| 11 (server) | `docker compose -f server/docker-compose.yml ps` output |
 | 12 (database) | InfluxDB Data Explorer (http://localhost:8086) with a query |
 | 13 (dashboard) | The Grafana dashboard: the top row is live, the charts are history |
 
@@ -315,8 +325,8 @@ Copy the text from [`slides-content.md`](slides-content.md) into the course temp
 | Problem | Fix |
 |---|---|
 | ESP32 stuck at `wifi...` | Hotspot must be 2.4 GHz. Check the SSID and password in `config.h` |
-| ESP32 or gateway: `mqtt failed` | Wrong `LAPTOP_IP`, the laptop is on a different network, or a firewall blocks port 1883 |
-| Dashboard is empty | Is anything publishing? Run the `mosquitto_sub` command (section 3). Check `docker compose logs telegraf` |
+| ESP32 or gateway: `mqtt failed` | Wrong `LAPTOP_IP` (it can change, so check it again on C's laptop), C's laptop is on a different network, or a firewall blocks port 1883 |
+| Dashboard is empty | Is anything publishing? Run the `mosquitto_sub` command (section 3). Check `docker compose -f server/docker-compose.yml logs telegraf` |
 | Nothing happens at the slot | Watch `slot` in the ESP32 Serial Monitor and turn KY-032's potentiometer (target 5–10 cm) |
 | `slot` backwards | Set `SLOT_ACTIVE_LOW 0` in `config.h` and reflash |
 | `lid: open` never clears | A lamp shines into the box, or `LID_ADC_DELTA` is too low — raise it in `config.h` |
