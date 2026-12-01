@@ -110,7 +110,7 @@ def open_imu():
 def open_fill_sensor():
     gpiozero = need("gpiozero")
     trig, echo = int(env("FILL_TRIG_PIN", 17)), int(env("FILL_ECHO_PIN", 4))
-    depth = float(env("BOX_DEPTH_CM", 30))
+    depth = float(env("BOX_DEPTH_CM", 20))
     try:
         sensor = gpiozero.DistanceSensor(
             echo=echo, trigger=trig, max_distance=max(2.0, depth / 100.0 + 0.2)
