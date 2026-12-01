@@ -48,6 +48,7 @@ public class MqttService extends Service implements MqttCallbackExtended {
     private static final String T_MOTION = "parcelbox/gw/motion";
     private static final String T_EVENT = "parcelbox/gw/event";
     private static final String T_FACE_OUT = "parcelbox/vision/face";
+    private static final String T_OCR = "parcelbox/vision/result";
 
     private static final String CH_LISTEN = "listen";
     private static final String CH_ALERT = "alert";
@@ -161,8 +162,8 @@ public class MqttService extends Service implements MqttCallbackExtended {
         State.changed();
         try {
             State.client.subscribe(
-                    new String[] {T_PARCEL, T_SLOT, T_LOCK, T_FACE_OUT, T_LID, T_INSIDE, T_TRACKING, T_ENV, T_MOTION, T_EVENT},
-                    new int[] {1, 1, 1, 1, 1, 1, 1, 1, 1, 1});
+                    new String[] {T_PARCEL, T_SLOT, T_LOCK, T_FACE_OUT, T_LID, T_INSIDE, T_TRACKING, T_ENV, T_MOTION, T_EVENT, T_OCR},
+                    new int[] {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1});
         } catch (MqttException e) {
             State.status = "Subscribe failed";
             State.changed();
@@ -212,6 +213,9 @@ public class MqttService extends Service implements MqttCallbackExtended {
             case T_EVENT:
                 String name = o.optString("event");
                 if (!name.isEmpty()) State.addEvent(name);
+                break;
+            case T_OCR:
+                State.addOcrResult(o.optString("ocr_text").trim(), o.optInt("match") == 1);
                 break;
             case T_FACE_OUT:
                 State.face = o.optInt("match") == 1 ? "Face matched, box unlocked" : "Face not recognized";

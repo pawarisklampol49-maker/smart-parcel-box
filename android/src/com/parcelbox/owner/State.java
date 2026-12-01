@@ -32,11 +32,13 @@ final class State {
 
     static final class Event {
         final long time;
-        final String name;
+        final String label;
+        final Tone tone;
 
-        Event(long time, String name) {
+        Event(long time, String label, Tone tone) {
             this.time = time;
-            this.name = name;
+            this.label = label;
+            this.tone = tone;
         }
     }
 
@@ -56,8 +58,22 @@ final class State {
     static volatile MqttAsyncClient client;
 
     static void addEvent(String name) {
+        addEvent(EventKind.labelOf(name), EventKind.toneOf(name));
+    }
+
+    static void addOcrResult(String text, boolean onAllowList) {
+        if (text.isEmpty()) {
+            addEvent("OCR: no name read", Tone.WARN);
+        } else if (onAllowList) {
+            addEvent("OCR: " + text + " · on your allow list", Tone.OK);
+        } else {
+            addEvent("OCR: " + text + " · not on your allow list", Tone.WARN);
+        }
+    }
+
+    private static void addEvent(String label, Tone tone) {
         List<Event> next = new ArrayList<>(events);
-        next.add(0, new Event(System.currentTimeMillis(), name));
+        next.add(0, new Event(System.currentTimeMillis(), label, tone));
         events = next.subList(0, Math.min(next.size(), 10));
     }
 
