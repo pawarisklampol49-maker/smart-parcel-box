@@ -11,11 +11,11 @@ The pin tables and the reasoning are in [MANUAL-STEPS.md](MANUAL-STEPS.md) secti
         │    │        │      (parcel inside)     │   are wired to the ESP32-S3.
         │  [ ESP32-S3 ]──USB power               │
         └─────┬──────────────────────────────────┘
-              │ wires run out of the box (HC-SR04, MPU tilt, camera, servo)
-        ┌─────┴─────────── next to the box ──────┐      HC-SR04, MPU6050, camera,
+              │ (HC-SR04 outside, MPU tilt, camera, servo)
+        ┌─────┴─────────── electronics corner ───┐      HC-SR04, MPU6050, camera,
         │ [ Raspberry Pi ] ── servo lock         │   servo are wired to the Pi.
-        │   camera looks down at the drop zone   │
-        │   HC-SR04 low on the front wall        │
+        │   camera inside, looks at the parcel   │
+        │   HC-SR04 outside on the front wall    │
         └─────┬──────────────────────────────────┘
               │ Wi-Fi (phone hotspot, 2.4 GHz)  ← NO wire between Pi and ESP32!
               │ (lid and parcel inside travel over MQTT: node/lid, node/tracking)
@@ -71,7 +71,7 @@ How lid and parcel-inside detection work. The KY-018 (photoresistor) measures li
 
 ## 2. Raspberry Pi — Gateway
 
-Parts: HC-SR04 (parcel on the drop zone, triggers the photo), MPU6050 (tilt), servo (the lock), camera. 12 wires plus the camera cable. The table uses physical pin numbers. Pin 1 is the corner pin next to the SD-card slot.
+Parts: HC-SR04 (someone nearby), MPU6050 (tilt), servo (the lock), camera. 12 wires plus the camera cable. The table uses physical pin numbers. Pin 1 is the corner pin next to the SD-card slot.
 
 Where they land on the header (● = used):
 
@@ -100,11 +100,13 @@ HC-SR04 Echo, 1 kΩ →  pin 7  ● GPIO4       GPIO14 ○  pin 8
 | 19 | servo **signal** (orange/yellow) | Pi **pin 12** (GPIO18) | the lock. The gateway moves it and publishes `parcelbox/node/lock` |
 | 20 | servo **+** (red) | **+ of an external 5 V supply** | a small SG90 may use Pi **pin 4** (5 V) instead. A stall there can reset the Pi |
 | 21 | servo **−** (brown/black) and the external supply's **−** | Pi **pin 14** (GND) | one shared ground. Join the two on a breadboard rail, then one wire to pin 14 |
-| — | camera | CSI ribbon (Pi camera) or USB | on its post, looking down at the drop zone |
+| — | camera | CSI ribbon (Pi camera) or USB | inside the box, looking down at the KY-033 |
 
-The MPU6050 connects with 4 female–female jumpers **directly to the header** (a breadboard is optional, only as a pass-through). Before the box build it lives loose on the desk; in the box it is **glued flat** to an inside wall or the floor so it tilts with the box, and its wires run out to the Pi. At box-build time the HC-SR04 moves low onto the outside of the front wall, pointing at the drop zone.
+The MPU6050 connects with 4 female–female jumpers **directly to the header** (a breadboard is optional, only as a pass-through). Before the box build it lives loose on the desk; in the box it is **glued flat** to an inside wall or the floor so it tilts with the box, and its wires run out to the Pi. At box-build time the HC-SR04 moves onto the outside of the front wall, facing the person who walks up.
 
-**The HC-SR04 is the photo trigger.** It sits outside the box and looks at the drop zone. A parcel within `SLOT_NEAR_CM` (20 cm) counts as present, and it counts as gone again at `SLOT_FAR_CM` (30 cm) or more. With nothing there it reads well over 50 cm. The gateway publishes `parcelbox/gw/slot` (`{"present": 0|1, "distance_cm": number}`) and takes the photo when a parcel newly appears, so the drop zone must read empty between parcels. The pins are settings too, `SLOT_TRIG_PIN` (17) and `SLOT_ECHO_PIN` (4).
+**The HC-SR04 tells that someone is near.** Someone within `SLOT_NEAR_CM` (20 cm) counts as nearby, and as gone again at `SLOT_FAR_CM` (30 cm) or more. With nobody there it reads well over 50 cm. The gateway publishes `parcelbox/gw/slot` (`{"present": 0|1, "distance_cm": number}`). It is status only. It takes no photo and never locks or unlocks the box. The pins are settings too, `SLOT_TRIG_PIN` (17) and `SLOT_ECHO_PIN` (4).
+
+**The camera is inside the box.** When the KY-033 first sees a parcel, the gateway waits `CAPTURE_DELAY` (1.5 s) and takes one photo while the lid is still open.
 
 **The lid and the parcel-inside sensor are not wired to the Pi.** The KY-018 on the ESP32 reports the lid on `parcelbox/node/lid`, and the gateway forwards it as `parcelbox/gw/lid`. The KY-033 on the ESP32 reports whether a parcel is inside on `parcelbox/node/tracking`.
 
@@ -113,7 +115,7 @@ The MPU6050 connects with 4 female–female jumpers **directly to the header** (
   - tilt the wiring bundle → `tilt` climbs past 15°
   - `check.jpg` saved → open it, the label would be readable at that angle and light
   - to test the HC-SR04 by itself, stop the gateway, run `python gateway/hcsr04_check.py`, and hold your hand about 15 cm in front of the sensor. The distance reads close to 15 cm. `no echo` means the divider or a wire is wrong
-  - to tune the photo trigger, run `python gateway/hcsr04_check.py` and read the distance with nothing on the drop zone, then with a parcel on it. Set `SLOT_NEAR_CM` and `SLOT_FAR_CM` between the two readings (defaults 20 and 30), as in `export SLOT_NEAR_CM=20 SLOT_FAR_CM=30` before you start the gateway
+  - to tune **Someone nearby**, run `python gateway/hcsr04_check.py` and read the distance with nobody in front of the box, then with someone standing at it. Set `SLOT_NEAR_CM` and `SLOT_FAR_CM` between the two readings (defaults 20 and 30), as in `export SLOT_NEAR_CM=20 SLOT_FAR_CM=30` before you start the gateway
   - to test the servo, stop the gateway and run `python gateway/servo_check.py`. The arm swings between lock (0°) and unlock (90°) every 2 s. Backwards for your latch? Swap the angles, as in `python gateway/servo_check.py 18 90 0`
 
 ## 3. How the Pi and ESP32 "connect": they don't — by wire
@@ -129,16 +131,16 @@ phone hotspot ── laptop (broker, LAPTOP_IP) ── Raspberry Pi ── ESP32
 3. ESP32: `LAPTOP_IP` in `config.h` (already done in section 1)
 4. Pi: `export MQTT_HOST=<LAPTOP_IP>` then `python gateway/gateway.py` (keep it still 2 s for MPU calibration)
 
-**Verify both boards talk:** `docker compose -f server/docker-compose.yml exec mosquitto mosquitto_sub -v -t 'parcelbox/#' -T parcelbox/gw/snapshot` → ESP32 lines (`parcelbox/node/env`, `node/lid`, `node/tracking`) and Pi lines (`parcelbox/node/lock`, `parcelbox/gw/...`) interleave. `mqtt failed` on either board = wrong `LAPTOP_IP`, devices on different networks, or the firewall.
+**Verify both boards talk:** `docker compose -f server/docker-compose.yml exec mosquitto mosquitto_sub -v -t 'parcelbox/#' -T parcelbox/gw/snapshot -T parcelbox/gw/parcel` → ESP32 lines (`parcelbox/node/env`, `node/lid`, `node/tracking`) and Pi lines (`parcelbox/node/lock`, `parcelbox/gw/...`) interleave. `mqtt failed` on either board = wrong `LAPTOP_IP`, devices on different networks, or the firewall.
 
 ## 4. When the box is built (section 7)
 
 - servo glued inside, under the lid edge, with a tab on the lid it catches at 0° (lock). Its wires run to the Pi
 - KY-018: inside the box near the lid seam, so opening the lid lets light in and closing leaves it dark
 - KY-033: flat on the floor of the parcel side, its two eyes facing up, where a parcel lands. Tape over any small LED on its board, never over the two eyes at its tip
-- camera: on a post outside the front wall, looking down at the drop zone, good light (OCR fails in the dark)
-- HC-SR04: low on the outside of the front wall, pointing at the drop zone. A parcel on the drop zone sits within 20 cm and triggers the photo. With the drop zone empty it reads well over 30 cm. Tune `SLOT_NEAR_CM` and `SLOT_FAR_CM` on the Pi from `hcsr04_check.py` readings
-- KY-013: inside the box. MPU6050: glued flat inside. ESP32: inside the box. Pi: next to the box with its wires in
+- camera: inside the box on a cardboard tray at the top of a wall, just under the lid edge, looking down at the floor of the parcel side where the KY-033 lies. Its 20 cm ribbon runs to the Pi. Not on the lid, because the photo is taken while the lid is open. Hold it with masking tape, no glue
+- HC-SR04: outside on the front wall, facing the person who walks up. Someone within 20 cm shows as **Someone nearby**. With nobody there it reads well over 30 cm. Tune `SLOT_NEAR_CM` and `SLOT_FAR_CM` on the Pi from `hcsr04_check.py` readings
+- KY-013: inside the box. MPU6050: flat inside, under masking tape. ESP32: inside the box. Pi: on its small cardboard box in the electronics corner
 - Power: ESP32 on USB, Pi on its own PSU, servo on an external 5 V supply, laptop on mains
 
 ## 5. If something doesn't work
@@ -149,7 +151,8 @@ phone hotspot ── laptop (broker, LAPTOP_IP) ── Raspberry Pi ── ESP32
 | either board: `mqtt failed` | wrong `LAPTOP_IP`, different network, firewall on 1883 |
 | `i2cdetect` shows nothing | I2C not enabled or SDA/SCL swapped; after a fix, reboot |
 | `i2cdetect` shows `68` but tilt never moves | VCC/GND loose — `imu read failed` in the gateway log means the same |
-| no photo when a parcel is on the drop zone | the parcel must read closer than `SLOT_NEAR_CM` (20 cm), and the empty drop zone farther than `SLOT_FAR_CM` (30 cm). Set the two values between your readings. Lift the parcel off and put it back, because the photo fires only when something newly appears; then run `python gateway/hcsr04_check.py`. `no echo` means the HC-SR04 divider is missing or swapped (Echo must arrive ≤ 3.3 V) |
+| Someone nearby never says Yes | someone at the box must read closer than `SLOT_NEAR_CM` (20 cm), and nobody farther than `SLOT_FAR_CM` (30 cm). Run `python gateway/hcsr04_check.py` and set the two values between your readings. `no echo` means the HC-SR04 divider is missing or swapped (Echo must arrive ≤ 3.3 V) |
+| no photo when a parcel goes in | the photo waits for the KY-033, so Parcel inside must turn Yes. Take the parcel out and put it back |
 | `lid: open` all the time | a lamp shines into the box, or `LID_ADC_DELTA` too low — raise it in `config.h` |
 | `lid` never goes `open` | the KY-018 sees the same light either way — point it at the lid seam, add light, or set `LID_ADC_BASELINE` to your closed-box ADC count |
 | Parcel inside never says Yes | the parcel must lie on the KY-033 (it sees about 1 cm) and must not be black; check OUT is on GPIO7 and + is on 3V3; turn the KY-033 potentiometer |
