@@ -5,6 +5,8 @@ from typing import Literal
 
 @dataclass(frozen=True)
 class Config:
+    slot_near_cm: float = 20
+    slot_far_cm: float = 30
     relock_seconds: float = 30
     vision_timeout: float = 20
     tilt_alarm_deg: float = 15
@@ -186,3 +188,10 @@ def is_alarm(accel: Vec, baseline: Vec, cfg: Config) -> bool:
         tilt_deg(accel, baseline) > cfg.tilt_alarm_deg
         or abs(_norm(accel) - 1.0) > cfg.accel_alarm_g
     )
+
+
+def slot_present(cm: float | None, was_present: bool, cfg: Config) -> bool:
+    """cm is None when the echo failed."""
+    if cm is None or cfg.slot_near_cm < cm < cfg.slot_far_cm:
+        return was_present
+    return cm <= cfg.slot_near_cm

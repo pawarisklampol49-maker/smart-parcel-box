@@ -1,6 +1,6 @@
 from logic import (
     Approval, AwaitingApproval, AwaitingVision, Capture, Command, Config, Event, Face, Idle, Lid, Machine, Motion,
-    Owner, Slot, Tick, Unlocked, Vision, is_alarm, step, tilt_deg,
+    Owner, Slot, Tick, Unlocked, Vision, is_alarm, slot_present, step, tilt_deg,
 )
 
 CFG = Config(relock_seconds=30, vision_timeout=20, lid_closed_seconds=3)
@@ -263,3 +263,24 @@ def test_face_result_while_unlocked_is_ignored():
     m, actions = feed(unlocked(), (3, Face(True)), (4, Face(False)))
     assert actions == []
     assert m.state == Unlocked(since=2, lid_opened=False)
+
+
+def test_parcel_held_close_is_present():
+    assert slot_present(12, False, CFG)
+    assert slot_present(20, False, CFG)
+
+
+def test_nothing_in_front_is_absent():
+    assert not slot_present(70, True, CFG)
+    assert not slot_present(30, True, CFG)
+
+
+def test_parcel_hovering_between_the_thresholds_keeps_the_last_answer():
+    for cm in (20.1, 25, 29.9):
+        assert slot_present(cm, True, CFG)
+        assert not slot_present(cm, False, CFG)
+
+
+def test_no_echo_keeps_the_last_answer():
+    assert slot_present(None, True, CFG)
+    assert not slot_present(None, False, CFG)
