@@ -10,6 +10,7 @@ class Config:
     vision_timeout: float = 20
     tilt_alarm_deg: float = 15
     accel_alarm_g: float = 0.35
+    lid_closed_seconds: float = 3
 
 
 @dataclass(frozen=True)
@@ -26,6 +27,7 @@ class AwaitingVision:
 class Unlocked:
     since: float
     lid_opened: bool
+    closed_since: float | None = None
 
 
 State = Idle | AwaitingVision | Unlocked
@@ -116,18 +118,17 @@ def step(m: Machine, event: Input, now: float, cfg: Config) -> tuple[Machine, li
             )
         case Lid(open=lid_open) if isinstance(state, Unlocked):
             if lid_open:
-                return replace(m, state=replace(state, lid_opened=True)), []
-            if state.lid_opened:
-                return replace(m, state=Idle()), [Command("lock"), Event("locked")]
+                return replace(m, state=replace(state, lid_opened=True, closed_since=None)), []
+            if state.lid_opened and state.closed_since is None:
+                return replace(m, state=replace(state, closed_since=now)), []
         case Tick():
             if isinstance(state, AwaitingVision) and now - state.since >= cfg.vision_timeout:
                 return replace(m, state=Idle()), [Event("vision_timeout")]
-            if (
-                isinstance(state, Unlocked)
-                and not state.lid_opened
-                and now - state.since >= cfg.relock_seconds
-            ):
-                return replace(m, state=Idle()), [Command("lock"), Event("locked")]
+            if isinstance(state, Unlocked):
+                held = state.closed_since is not None and now - state.closed_since >= cfg.lid_closed_seconds
+                relock = not state.lid_opened and now - state.since >= cfg.relock_seconds
+                if held or relock:
+                    return replace(m, state=Idle()), [Command("lock"), Event("locked")]
     return m, []
 
 

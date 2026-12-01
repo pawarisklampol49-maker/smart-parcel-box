@@ -264,7 +264,7 @@ Run all four pieces: the server (section 3, **without** the simulator), the visi
 Then go through this list:
 
 1. **Right recipient:** put a parcel with the owner name on the drop zone, label facing up. Within about 10 seconds the dashboard shows the OCR text (OCR takes about 5 s per photo on a laptop CPU), the lock goes **UNLOCKED** and Events shows `unlocked`.
-2. Open the lid, put a parcel in and close the lid. The box locks itself, and Events shows `locked`.
+2. Open the lid, put a parcel in and close the lid. The box locks itself about 3 seconds after the lid closes, and Events shows `locked`.
 3. **Wrong recipient:** do the same with another name on the label. The box stays locked, and Events shows `denied_no_match`.
 4. **No lid opened:** unlock with a right label but don't open the lid. It relocks after 30 s.
 5. **Box full:** put enough in that fill goes above 85 %, then try a right label again. Events shows `denied_full`.
@@ -342,6 +342,8 @@ Copy the text from [`slides-content.md`](slides-content.md) into the course temp
 | `slot` backwards | Set `SLOT_ACTIVE_LOW 0` in `config.h` and reflash |
 | `lid: open` never clears | A lamp shines into the box, or `LID_ADC_DELTA` is too low — raise it in `config.h` |
 | Lid never shows `lid: open` | KY-018 sees the same light either way — aim it at the lid seam, add light, or set `LID_ADC_BASELINE` to the closed-box ADC count |
+| Box locks while the lid is still open | The KY-018 read dark for 3 s, for example under a shadow. Keep the room bright, or raise `LID_CLOSED_SECONDS` (default 3) on the Pi before you start the gateway. It must be longer than the 2 s between the ESP32's lid readings |
+| Box never locks after a delivery | The KY-018 still sees light with the lid closed. Cover light leaks and the boards' LEDs inside the box |
 | Box never unlocks | Check the vision terminal: is the owner name in the OCR text, and is `OWNER_KEYWORDS` set? |
 | OCR text is garbage | Better light, camera closer, bigger/bolder label text |
 | `gemini failed: 429` | Free-tier rate limit. Wait a minute. The lock still works without Gemini |

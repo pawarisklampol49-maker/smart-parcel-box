@@ -165,13 +165,15 @@ def run_gateway(camera_spec, cfg):
     def parse(topic, payload):
         try:
             data = json.loads(payload)
-            if topic == "parcelbox/vision/result":
-                return Vision(bool(data["match"]))
-            if topic == "parcelbox/node/lid":
-                return Lid(bool(data["open"]))
-            if topic == "parcelbox/node/slot":
-                return Slot(bool(data["present"]))
-            return Fill(float(data["fill_pct"]))
+            match topic:
+                case "parcelbox/vision/result":
+                    return Vision(bool(data["match"]))
+                case "parcelbox/node/fill":
+                    return Fill(float(data["fill_pct"]))
+                case "parcelbox/node/lid":
+                    return Lid(bool(data["open"]))
+                case "parcelbox/node/slot":
+                    return Slot(bool(data["present"]))
         except (ValueError, KeyError, TypeError) as e:
             print(f"ignored bad message on {topic}: {e}", flush=True)
 
@@ -234,6 +236,7 @@ def main():
         vision_timeout=float(env("VISION_TIMEOUT", 20)),
         tilt_alarm_deg=float(env("TILT_ALARM_DEG", 15)),
         accel_alarm_g=float(env("ACCEL_ALARM_G", 0.35)),
+        lid_closed_seconds=float(env("LID_CLOSED_SECONDS", 3)),
     )
     camera = env("CAMERA", "picamera2")
     try:
