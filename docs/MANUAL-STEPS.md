@@ -233,7 +233,7 @@ The table uses physical pin numbers. Pin 1 is the corner pin next to the SD card
 The HC-SR04 sits outside the box on the front wall and tells that someone is near. Someone within `SLOT_NEAR_CM` (20 cm) counts as nearby, and as gone again at `SLOT_FAR_CM` (30 cm) or more. With nobody there it reads well over 50 cm. The gateway publishes `parcelbox/gw/slot` with `present` (0 or 1) and `distance_cm`. The HC-SR04 is status only. It takes no photo and never locks or unlocks the box.
 The servo is the lock, and the gateway moves it itself. The box stays unlocked while it is empty. It locks when a parcel is inside and the lid has been closed for `LID_CLOSED_SECONDS` (3 s). After that, only the owner's face opens it (section 4). The gateway reports the lock state on `parcelbox/node/lock`. A stall on pin 4 can pull the Pi's 5 V down and reset the Pi, so give the servo an external 5 V supply unless it is a small SG90. The servo, its supply and the Pi must share one ground.
 The lid and the parcel-inside sensor are not wired to the Pi. The KY-018 on the ESP32 reports the lid on `parcelbox/node/lid`, and the gateway forwards it as `parcelbox/gw/lid`. The KY-033 on the ESP32 reports whether a parcel is inside on `parcelbox/node/tracking`. The dashboard and the apps also accept the older name `parcelbox/node/inside`.
-The camera is inside the box. When the KY-033 first sees a parcel, the gateway waits `CAPTURE_DELAY` (1.5 s) and takes one photo if the parcel is still there. The lid is still open then, so the camera has light. The vision service reads the name, and the gateway sends the **Parcel arrived** alert on `parcelbox/gw/parcel`. The result never locks or unlocks the box.
+The camera is inside the box. When the KY-033 first sees a parcel, the gateway takes one photo at once. `CAPTURE_DELAY` (0 s by default) can add a wait. The lid is still open then, so the camera has light. The vision service reads the name, and the gateway sends the **Parcel arrived** alert on `parcelbox/gw/parcel`. The result never locks or unlocks the box.
 
 To check the MPU6050, run `i2cdetect -y 1`. It must show **68**.
 
@@ -283,7 +283,7 @@ python gateway/gateway.py
 ```
 
 The HC-SR04 pins are settings too. `SLOT_TRIG_PIN` defaults to 17 and `SLOT_ECHO_PIN` to 4, which match the wiring above.
-The timings are settings as well. `LID_CLOSED_SECONDS` (3) is how long the lid must stay closed on a parcel before the box locks. `RELOCK_SECONDS` (30) is how long the owner has to open the lid after a face unlock. `CAPTURE_DELAY` (1.5) is the wait between the KY-033 seeing a parcel and the photo. `VISION_TIMEOUT` (20) is how long the gateway waits for the vision service before it sends the alert without a name.
+The timings are settings as well. `LID_CLOSED_SECONDS` (3) is how long the lid must stay closed on a parcel before the box locks. `RELOCK_SECONDS` (30) is how long the owner has to open the lid after a face unlock. `CAPTURE_DELAY` (0) is the wait between the KY-033 seeing a parcel and the photo. `VISION_TIMEOUT` (20) is how long the gateway waits for the vision service before it sends the alert without a name.
 
 At start the gateway calibrates the MPU6050 and the ESP32 calibrates the KY-018, so **keep the box still and closed for 2 seconds**.
 The servo locks at start. It unlocks as soon as the ESP32 reports that the box is empty.
@@ -317,7 +317,7 @@ Then go through this list:
 
 1. **Someone nearby.** Stand in front of the box, within 20 cm of the ultrasonic. **Someone nearby** turns **Yes** on the phone app and on the Grafana dashboard. It turns **No** again when you step away.
 2. **Empty box.** With the box empty, the lock shows **Unlocked**. Open the lid and close it again. The box stays unlocked.
-3. **Delivery.** Open the lid and put in a parcel with the owner name on the label. Keep the lid open for about 2 seconds, because the camera takes the photo 1.5 s after the parcel lands. Within about 10 seconds the phone shows **Parcel arrived** with the photo, the name and **On your allow list**, and Events shows `parcel_arrived`. OCR takes about 5 s per photo on a laptop CPU. Close the lid. About 3 seconds later the box locks, Events shows `locked`, and **Parcel inside** says **Yes**.
+3. **Delivery.** Open the lid and put in a parcel with the owner name on the label. Put it down with the label already facing the camera, because the camera takes the photo as soon as the parcel lands. Within about 10 seconds the phone shows **Parcel arrived** with the photo, the name and **On your allow list**, and Events shows `parcel_arrived`. OCR takes about 5 s per photo on a laptop CPU. Close the lid. About 3 seconds later the box locks, Events shows `locked`, and **Parcel inside** says **Yes**.
 4. **Name not on the allow list.** Open the box with your face as in step 5, take the parcel out and close the lid. Then do step 3 again with another name on the label. The parcel still arrives and the box still locks. The card says **Not on your allow list**.
 5. **Owner face unlock.** In the Android app tap **Open my box** and take a selfie. The box unlocks, and Events shows `owner_unlocked`. Open the lid, take the parcel out and close the lid. The box stays unlocked, and Events shows `emptied`. **Parcel inside** says **No** on the web phone app, the Android app and the Grafana dashboard.
 6. **Wrong face.** Put a parcel in and close the lid, so the box locks. Tap **Open my box** and take a photo of someone else. The box stays locked, and Events shows `face_denied`.
@@ -330,7 +330,7 @@ If a step fails, see **Troubleshooting** at the bottom.
 
 1. Make **at least 40 labels**: 20 with the owner name (some English, some Thai, some printed, some hand-written) and 20 with other names.
    Include hard cases on purpose, such as a blurry label, one far away, one in dim light, one tilted, one crumpled or one half covered. Those become your "unsuccessful cases".
-2. Take the photos with the **real box camera**, inside the box. Run the full system and open the lid. Stick each label on a small light-coloured box and lay it on the KY-033, label facing up at the camera. The camera takes the photo 1.5 s later. Keep the lid open, and take the label out before the next one. The box stays unlocked while the lid is open.
+2. Take the photos with the **real box camera**, inside the box. Run the full system and open the lid. Stick each label on a small light-coloured box and lay it on the KY-033, label facing up at the camera. The camera takes the photo at once. Keep the lid open, and take the label out before the next one. The box stays unlocked while the lid is open.
    Every photo is saved on C's laptop in `vision/captures/`.
 3. Copy the photos into `eval/images/` and create `eval/images/labels.csv`:
 
