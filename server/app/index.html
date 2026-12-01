@@ -128,16 +128,17 @@ client.on('reconnect', () => setConn('reconnecting', 'down'));
 client.on('offline', () => setConn('reconnecting', 'down'));
 client.on('close', () => setConn('reconnecting', 'down'));
 
-client.on('message', (topic, payload) => {
+client.on('message', (topic, payload, packet) => {
   let d;
   try { d = JSON.parse(payload.toString()); } catch { return; }
   if (!d || typeof d !== 'object') return;
   const handler = HANDLERS[topic];
-  if (handler) handler(d);
+  if (handler) handler(d, packet.retain);
 });
 
 const HANDLERS = {
-  'parcelbox/gw/approval': (d) => (d.pending ? showRequest(d) : showResult(d.result)),
+  // A retained result belongs to an earlier delivery, so opening the app only hides the card.
+  'parcelbox/gw/approval': (d, retained) => (d.pending ? showRequest(d) : showResult(retained ? '' : d.result)),
   'parcelbox/node/lock': (d) => { $('lock').textContent = d.locked ? 'Locked' : 'Unlocked'; },
   'parcelbox/node/lid': (d) => { $('lid').textContent = d.open ? 'Open' : 'Closed'; },
   'parcelbox/node/fill': (d) => { $('fill').textContent = `${Math.round(d.fill_pct)}%`; },
@@ -158,10 +159,11 @@ function showRequest(d) {
   $('ocr').textContent = d.ocr_text || '';
   $('caption').textContent = d.caption || '';
   $('caption').hidden = !d.caption;
-  deadline = (d.since + d.timeout_s) * 1000;
   // A retained message replays on every reconnect, so only a new `since` is a new request.
   if (d.since !== lastSince) {
     lastSince = d.since;
+    // Count down on the phone's clock: the Pi has no clock battery and can be minutes off.
+    deadline = Date.now() + d.timeout_s * 1000;
     $('open').disabled = $('deny').disabled = false;
     if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
   }
