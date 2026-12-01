@@ -137,6 +137,8 @@ client.on('message', (topic, payload, packet) => {
   if (handler) handler(d, packet.retain);
 });
 
+const showParcelInside = (d) => { $('inside').textContent = d.present ? 'Yes' : 'No'; };
+
 const HANDLERS = {
   'parcelbox/gw/approval': (d, sentBeforeSubscribing) => {
     if (d.pending) showRequest(d);
@@ -146,7 +148,8 @@ const HANDLERS = {
   'parcelbox/node/lock': (d) => { $('lock').textContent = d.locked ? 'Locked' : 'Unlocked'; },
   'parcelbox/node/lid': (d) => { $('lid').textContent = d.open ? 'Open' : 'Closed'; },
   'parcelbox/node/fill': (d) => { $('fill').textContent = `${Math.round(d.fill_pct)}%`; },
-  'parcelbox/node/inside': (d) => { $('inside').textContent = d.present ? 'Yes' : 'No'; },
+  'parcelbox/node/inside': showParcelInside,
+  'parcelbox/node/tracking': showParcelInside,
   'parcelbox/node/env': (d) => { $('temp').textContent = `${Number(d.temp_c).toFixed(1)} °C`; },
   'parcelbox/gw/motion': (d) => {
     const el = $('alarm');
