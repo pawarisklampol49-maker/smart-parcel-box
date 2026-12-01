@@ -317,7 +317,7 @@ public class MainActivity extends Activity implements State.Listener {
         SimpleDateFormat fmt = new SimpleDateFormat("HH:mm:ss", Locale.ROOT);
         for (int i = 0; i < list.size(); i++) {
             State.Event e = list.get(i);
-            Tone tone = EventKind.toneOf(e.name);
+            Tone tone = e.tone;
             FrameLayout line = new FrameLayout(this);
             if (list.size() > 1) {
                 View rail = new View(this);
@@ -333,7 +333,7 @@ public class MainActivity extends Activity implements State.Listener {
             dot.setBackground(ui.oval(tone.fg));
             content.addView(dot, ui.lp(ui.dp(10), ui.dp(10)));
             TextView label = ui.text(15, R.color.text, 400);
-            label.setText(EventKind.labelOf(e.name));
+            label.setText(e.label);
             LinearLayout.LayoutParams lp = ui.weight(0);
             lp.leftMargin = ui.dp(12);
             content.addView(label, lp);
